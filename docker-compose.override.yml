@@ -11,6 +11,7 @@ services:
       - uploads_data:/app/uploads
       - ./secrets/gcs-service-account.json:/run/secrets/gcs-service-account.json:ro
       - ./secrets/firebase-adminsdk.json:/run/secrets/firebase-adminsdk.json:ro
+      - ./secrets/play-integrity.json:/run/secrets/play-integrity.json:ro
   admin-panel:
     ports: !override
       - "127.0.0.1:3100:3100"
