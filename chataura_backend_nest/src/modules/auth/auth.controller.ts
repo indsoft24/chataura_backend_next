@@ -6,6 +6,7 @@ import { SkipEmailVerified } from '../../common/decorators/skip-email-verified.d
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { AuthService } from './auth.service';
+import { IntegrityService } from './integrity.service';
 import { normalizeDeviceId } from './session.rules';
 import { cookieValue, TRUSTED_COOKIE, TRUSTED_DEVICE_DAYS } from './panel-2fa.rules';
 import { FcmService } from '../../common/fcm/fcm.service';
@@ -28,7 +29,16 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly fcm: FcmService,
+    private readonly integrity: IntegrityService,
   ) {}
+
+  /** One-time challenge the app puts into its Play Integrity request. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: seconds(60) } })
+  @Post('integrity-nonce')
+  integrityNonce() {
+    return this.integrity.newNonce();
+  }
 
   /**
    * Firebase custom token (uid = account id) for Firestore room / direct chat. `token` is null
@@ -45,19 +55,31 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 5, ttl: seconds(60) } })
   @Post('register')
-  register(@Body() dto: RegisterDto, @Headers('x-device-id') deviceId?: string, @Headers('x-real-ip') ip?: string) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Headers('x-device-id') deviceId?: string,
+    @Headers('x-real-ip') ip?: string,
+    @Headers('x-integrity-token') itoken?: string,
+    @Headers('x-integrity-nonce') inonce?: string,
+  ) {
+    await this.integrity.check('register', itoken, inonce, ip, deviceId);
     return this.auth.register(dto, normalizeDeviceId(deviceId), ip ?? null);
   }
 
   @Public()
   @Throttle({ default: { limit: 5, ttl: seconds(60) } })
   @Post('login')
-  login(
+  async login(
     @Body() dto: LoginDto,
     @Headers('x-device-id') deviceId?: string,
     @Headers('x-client') client?: string,
     @Headers('cookie') cookie?: string,
+    @Headers('x-integrity-token') itoken?: string,
+    @Headers('x-integrity-nonce') inonce?: string,
+    @Headers('x-real-ip') ip?: string,
   ) {
+    // the admin panel is a browser, not the app
+    if (client !== 'admin-panel') await this.integrity.check('login', itoken, inonce, ip, deviceId);
     return this.auth.login(
       dto,
       normalizeDeviceId(deviceId),
@@ -100,7 +122,14 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: seconds(60) } })
   @Post('google')
-  google(@Body() dto: GoogleLoginDto, @Headers('x-device-id') deviceId?: string, @Headers('x-real-ip') ip?: string) {
+  async google(
+    @Body() dto: GoogleLoginDto,
+    @Headers('x-device-id') deviceId?: string,
+    @Headers('x-real-ip') ip?: string,
+    @Headers('x-integrity-token') itoken?: string,
+    @Headers('x-integrity-nonce') inonce?: string,
+  ) {
+    await this.integrity.check('google', itoken, inonce, ip, deviceId);
     return this.auth.google(dto, normalizeDeviceId(deviceId), ip ?? null);
   }
 
