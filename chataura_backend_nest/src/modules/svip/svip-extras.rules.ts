@@ -3,14 +3,13 @@
 /** Lowest SVIP level that unlocks the three extras. */
 export const SVIP_EXTRAS_LEVEL = 3;
 
-/** Own ID: digits only, 8 to 10 long, no leading zero. 8+ digits can never equal a 7-digit public id or an account id. */
-export const VIP_ID_RE = /^[1-9]\d{7,9}$/;
+/** Own ID: numbers only, 1 to 12 digits, any digits the member likes (first come, first served). Show-only: the real ID is never touched. */
+export const VIP_ID_RE = /^\d{1,12}$/;
 
 export function checkVipIdFormat(raw: unknown): { ok: true; id: string } | { ok: false; code: string; message: string } {
   const id = String(raw ?? '').trim();
   if (!/^\d+$/.test(id)) return { ok: false, code: 'ID_DIGITS_ONLY', message: 'Use numbers only' };
-  if (id.length < 8 || id.length > 10) return { ok: false, code: 'ID_LENGTH', message: 'Your ID must be 8 to 10 digits' };
-  if (!VIP_ID_RE.test(id)) return { ok: false, code: 'ID_FORMAT', message: 'Your ID cannot start with 0' };
+  if (id.length > 12) return { ok: false, code: 'ID_LENGTH', message: 'Your ID can be up to 12 numbers' };
   return { ok: true, id };
 }
 

@@ -48,8 +48,6 @@ model User {
   role                      UserRole      @default(user)
   inviteCode                String?       @unique @map("invite_code") @db.VarChar(16)
   displayId                 String        @unique @map("display_id") @db.VarChar(32)
-  /// SVIP 3 own ID: the 7-digit public id parked here while display_id holds the chosen one; restored when SVIP ends.
-  originalDisplayId         String?       @unique @map("original_display_id") @db.VarChar(32)
   invitedBy                 BigInt?       @map("invited_by")
   emailVerifiedAt           DateTime?     @map("email_verified_at") @db.Timestamptz(6)
   fcmToken                  String?       @map("fcm_token") @db.Text
@@ -1809,8 +1807,8 @@ model UserSvip {
   profileBgUrl        String?   @map("profile_bg_url") @db.Text
   /// Profile background slides (max 5, first = profile_bg_url). Only the server adds to it, from its own upload endpoint.
   profileBgUrls       String[]  @default([]) @map("profile_bg_urls")
-  /// SVIP 3: the member's own ID (a copy of users.display_id so the app can style it) and the approved animated profile picture.
-  vipId               String?   @map("vip_id") @db.VarChar(32)
+  /// SVIP 3: the member's own ID, for SHOW only (display_id stays the real id for search, sharing, coin sellers). Unique. And the approved animated profile picture.
+  vipId               String?   @unique @map("vip_id") @db.VarChar(32)
   motionAvatarUrl     String?   @map("motion_avatar_url") @db.Text
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)

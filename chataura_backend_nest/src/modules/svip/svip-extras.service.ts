@@ -6,7 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { scanBuffer } from '../../common/av/clam';
 import { deleteR2ByUrl, putR2Buffer, r2Configured } from '../../common/gcs/asset-store';
-import { isDisplayIdConflict } from '../user/display-id';
+import { Prisma } from '@prisma/client';
 import { assertSvipLevel } from './svip-gates';
 import { MediaRejected, makeMotionPhoto, makeThemeImage } from './svip-media';
 import {
@@ -78,9 +78,9 @@ export class SvipExtrasService {
 
   // ---------------------------------------------------------------- overview
   async overview(userId: bigint) {
-    const [user, svip, motion, themes] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: userId }, select: { displayId: true, originalDisplayId: true } }),
-      this.prisma.userSvip.findUnique({ where: { userId }, select: { level: true, status: true, motionAvatarUrl: true } }),
+    const [, svip, motion, themes] = await Promise.all([
+      Promise.resolve(null),
+      this.prisma.userSvip.findUnique({ where: { userId }, select: { level: true, status: true, motionAvatarUrl: true, vipId: true } }),
       this.prisma.svipMotionPhoto.findUnique({ where: { userId } }),
       this.prisma.roomTheme.findMany({ where: { ownerUserId: userId, status: { not: 'rejected' } }, orderBy: { slot: 'asc' } }),
     ]);
@@ -88,8 +88,8 @@ export class SvipExtrasService {
     return {
       eligible,
       required_level: SVIP_EXTRAS_LEVEL,
-      own_id: user?.originalDisplayId ? user.displayId : null,
-      has_own_id: !!user?.originalDisplayId,
+      own_id: svip?.vipId ?? null,
+      has_own_id: !!svip?.vipId,
       motion: {
         status: motion?.status === 'pending' ? 'pending' : motion?.status === 'rejected' ? 'rejected' : svip?.motionAvatarUrl ? 'approved' : 'none',
         url: svip?.motionAvatarUrl ?? null,
@@ -106,15 +106,23 @@ export class SvipExtrasService {
   }
 
   // ---------------------------------------------------------------- own ID
-  /** Is this ID free? Never reveals who holds it. */
+  /**
+   * Is this number free as an own (show-only) ID? It must not be another member's own ID, and must not equal anyone's real
+   * public ID or account number, so nobody can pose as someone else. Never reveals who holds it.
+   */
+  private async idTaken(db: Pick<PrismaService, 'user' | 'userSvip'>, id: string, exceptUserId?: bigint): Promise<boolean> {
+    const own = await db.userSvip.findFirst({ where: { vipId: id, ...(exceptUserId ? { userId: { not: exceptUserId } } : {}) }, select: { userId: true } });
+    if (own) return true;
+    const real = await db.user.findFirst({ where: { OR: [{ displayId: id }, ...(id.length <= 18 ? [{ id: BigInt(id) }] : [])] }, select: { id: true } });
+    return !!real;
+  }
+
   async checkVipId(userId: bigint, raw: unknown) {
     const f = checkVipIdFormat(raw);
     if (!f.ok) return { available: false, code: f.code, message: f.message };
-    const taken = await this.prisma.user.findFirst({
-      where: { OR: [{ displayId: f.id }, { originalDisplayId: f.id }, { id: BigInt(f.id) }] },
-      select: { id: true },
-    });
-    if (taken) return { available: false, code: 'ID_TAKEN', message: 'This ID is already taken. Choose another ID' };
+    if (await this.idTaken(this.prisma, f.id, userId)) {
+      return { available: false, code: 'ID_TAKEN', message: 'This ID is already taken. Choose another ID' };
+    }
     return { available: true, id: f.id };
   }
 
@@ -123,27 +131,20 @@ export class SvipExtrasService {
     const f = checkVipIdFormat(raw);
     if (!f.ok) throw bad(f.code, f.message);
     const id = f.id;
+    const taken = () => new ConflictException({ success: false, error: { code: 'ID_TAKEN', message: 'This ID is already taken. Choose another ID' } });
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`svip_${userId}`}))`;
         await assertSvipLevel(tx, userId, SVIP_EXTRAS_LEVEL, 'choose your own ID');
-        const u = await tx.user.findUnique({ where: { id: userId }, select: { displayId: true, originalDisplayId: true } });
-        if (!u) throw new NotFoundException('User not found');
-        if (u.originalDisplayId) {
+        const row = await tx.userSvip.findUnique({ where: { userId }, select: { vipId: true } });
+        if (row?.vipId) {
           throw new ConflictException({ success: false, error: { code: 'ID_ALREADY_SET', message: 'You already chose your own ID. It cannot be changed' } });
         }
-        const clash = await tx.user.findFirst({
-          where: { OR: [{ displayId: id }, { originalDisplayId: id }, { id: BigInt(id) }] },
-          select: { id: true },
-        });
-        if (clash) throw new ConflictException({ success: false, error: { code: 'ID_TAKEN', message: 'This ID is already taken. Choose another ID' } });
-        await tx.user.update({ where: { id: userId }, data: { originalDisplayId: u.displayId, displayId: id } });
+        if (await this.idTaken(tx as never, id)) throw taken();
         await tx.userSvip.update({ where: { userId }, data: { vipId: id } });
       });
     } catch (e) {
-      if (isDisplayIdConflict(e)) {
-        throw new ConflictException({ success: false, error: { code: 'ID_TAKEN', message: 'This ID is already taken. Choose another ID' } });
-      }
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw taken();
       throw e;
     }
     return { own_id: id };
@@ -297,8 +298,8 @@ export class SvipExtrasService {
 
   // ---------------------------------------------------------------- clean-up
   /**
-   * Hourly: a member whose SVIP 3 ended (expired, below level 3, or gone) gets the normal 7-digit ID back and loses the
-   * animated picture; nothing stays behind in the database or in storage. Custom themes stay on the account (they are
+   * Hourly: a member whose SVIP 3 ended (expired, below level 3, or gone) loses the own ID and the
+   * animated picture (the real 7-digit ID was never changed); nothing stays behind in the database or in storage. Custom themes stay on the account (they are
    * permanent) but rooms using them go back to the default.
    */
   @Cron('35 * * * *')
@@ -312,22 +313,13 @@ export class SvipExtrasService {
     }
   }
 
+  /** Own IDs of members without an active SVIP 3 are deleted, so the number is free for anyone again. */
   async cleanupOwnIds(): Promise<number> {
-    const rows = await this.prisma.user.findMany({
-      where: { originalDisplayId: { not: null } },
-      select: { id: true, originalDisplayId: true, svip: { select: { level: true, status: true } } },
-    });
-    let n = 0;
-    for (const u of rows) {
-      if (extrasActive(u.svip)) continue;
-      await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`svip_${u.id}`}))`;
-        await tx.user.update({ where: { id: u.id }, data: { displayId: u.originalDisplayId!, originalDisplayId: null } });
-        await tx.userSvip.updateMany({ where: { userId: u.id }, data: { vipId: null } });
-      });
-      n++;
-    }
-    return n;
+    const rows = await this.prisma.userSvip.findMany({ where: { vipId: { not: null } }, select: { userId: true, level: true, status: true } });
+    const gone = rows.filter((r) => !extrasActive(r)).map((r) => r.userId);
+    if (gone.length === 0) return 0;
+    const r = await this.prisma.userSvip.updateMany({ where: { userId: { in: gone } }, data: { vipId: null } });
+    return r.count;
   }
 
   async cleanupMotion(): Promise<number> {

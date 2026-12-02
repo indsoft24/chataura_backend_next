@@ -1,9 +1,8 @@
 -- SVIP 3 extras: own ID, animated profile picture, 2 custom room themes. Additive only.
 
-ALTER TABLE "users" ADD COLUMN "original_display_id" VARCHAR(32);
-CREATE UNIQUE INDEX "users_original_display_id_key" ON "users"("original_display_id");
-
 ALTER TABLE "user_svips" ADD COLUMN "vip_id" VARCHAR(32);
+-- show-only own ID: unique, so a number can belong to one member only (NULLs do not clash)
+CREATE UNIQUE INDEX "user_svips_vip_id_key" ON "user_svips"("vip_id");
 ALTER TABLE "user_svips" ADD COLUMN "motion_avatar_url" TEXT;
 
 ALTER TABLE "room_themes" ADD COLUMN "owner_user_id" BIGINT;

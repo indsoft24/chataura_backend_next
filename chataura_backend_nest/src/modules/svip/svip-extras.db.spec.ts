@@ -29,20 +29,25 @@ run('SVIP 3 extras (real DB)', () => {
     await prisma.$disconnect();
   });
 
-  it('own ID: set once, unique, shown as display_id, original kept', async () => {
+  it('own ID: set once, unique, show-only (real id untouched)', async () => {
     const a = await member(1);
     const b = await member(2);
     const id = String(base);
     expect((await svc.checkVipId(a.id, id)).available).toBe(true);
     await svc.setVipId(a.id, id);
-    const ua = await prisma.user.findUnique({ where: { id: a.id } });
-    expect(ua?.displayId).toBe(id);
-    expect(ua?.originalDisplayId).toBe(a.displayId);
+    expect((await prisma.user.findUnique({ where: { id: a.id } }))?.displayId).toBe(a.displayId); // real id never changes
     expect((await prisma.userSvip.findUnique({ where: { userId: a.id } }))?.vipId).toBe(id);
-    // taken for others, not changeable for the owner
     expect((await svc.checkVipId(b.id, id)).available).toBe(false);
     await expect(svc.setVipId(b.id, id)).rejects.toMatchObject({ status: 409 });
-    await expect(svc.setVipId(a.id, String(base + 1))).rejects.toMatchObject({ status: 409 });
+    await expect(svc.setVipId(a.id, String(base + 1))).rejects.toMatchObject({ status: 409 }); // once only
+  });
+
+  it('any short number works, but never another member\'s real ID', async () => {
+    const a = await member(8);
+    const b = await member(9);
+    expect((await svc.checkVipId(a.id, '7')).available).toBe(true);
+    expect((await svc.checkVipId(a.id, b.displayId)).available).toBe(false); // would pose as b
+    await expect(svc.setVipId(a.id, b.displayId)).rejects.toMatchObject({ status: 409 });
   });
 
   it('two members racing for the same ID: exactly one wins', async () => {
@@ -51,7 +56,7 @@ run('SVIP 3 extras (real DB)', () => {
     const id = String(base + 10);
     const r = await Promise.allSettled([svc.setVipId(a.id, id), svc.setVipId(b.id, id)]);
     expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
-    expect(await prisma.user.count({ where: { displayId: id } })).toBe(1);
+    expect(await prisma.userSvip.count({ where: { vipId: id } })).toBe(1);
   });
 
   it('needs SVIP 3: a level 2 member is refused', async () => {
@@ -59,18 +64,17 @@ run('SVIP 3 extras (real DB)', () => {
     await expect(svc.setVipId(c.id, String(base + 20))).rejects.toMatchObject({ status: 403 });
   });
 
-  it('clean-up gives the 7-digit ID back and frees the own ID', async () => {
+  it('clean-up deletes the own ID and the animated picture when SVIP ends', async () => {
     const a = await member(6);
     const id = String(base + 30);
     await svc.setVipId(a.id, id);
     await prisma.userSvip.update({ where: { userId: a.id }, data: { status: 'expired', motionAvatarUrl: 'http://localhost:3000/uploads/none.webp' } });
     expect(await svc.cleanupOwnIds()).toBeGreaterThanOrEqual(1);
     await svc.cleanupMotion();
-    const ua = await prisma.user.findUnique({ where: { id: a.id } });
-    expect(ua?.displayId).toBe(a.displayId);
-    expect(ua?.originalDisplayId).toBeNull();
-    expect((await prisma.userSvip.findUnique({ where: { userId: a.id } }))?.motionAvatarUrl).toBeNull();
-    expect(await prisma.user.count({ where: { displayId: id } })).toBe(0); // free for anyone again
+    const row = await prisma.userSvip.findUnique({ where: { userId: a.id } });
+    expect(row?.vipId).toBeNull();
+    expect(row?.motionAvatarUrl).toBeNull();
+    expect((await svc.checkVipId(a.id, id)).available).toBe(true); // free for anyone again
   });
 
   it('themes: the database refuses a 3rd; a rejected one frees its slot; a removed one keeps it', async () => {

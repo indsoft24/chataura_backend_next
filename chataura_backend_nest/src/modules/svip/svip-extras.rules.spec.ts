@@ -1,15 +1,14 @@
 import { checkVipIdFormat, extrasActive, framesWithin, nextThemeSlot, cleanThemeName } from './svip-extras.rules';
 
 describe('own ID format', () => {
-  it('accepts 8 to 10 digits', () => {
-    for (const v of ['12345678', '88888888', '1234567890', ' 99999999 ']) expect(checkVipIdFormat(v).ok).toBe(true);
+  it('accepts 1 to 12 digits, any digits', () => {
+    for (const v of ['7', '88', '1234567', '007', '123456789012', ' 99999999 ']) expect(checkVipIdFormat(v).ok).toBe(true);
   });
-  it('refuses short, long, letters, leading zero', () => {
-    expect(checkVipIdFormat('1234567')).toMatchObject({ ok: false, code: 'ID_LENGTH' });
-    expect(checkVipIdFormat('12345678901')).toMatchObject({ ok: false, code: 'ID_LENGTH' });
+  it('refuses empty, letters, too long', () => {
+    expect(checkVipIdFormat('1234567890123')).toMatchObject({ ok: false, code: 'ID_LENGTH' });
     expect(checkVipIdFormat('12ab5678')).toMatchObject({ ok: false, code: 'ID_DIGITS_ONLY' });
-    expect(checkVipIdFormat('01234567')).toMatchObject({ ok: false, code: 'ID_FORMAT' });
     expect(checkVipIdFormat('')).toMatchObject({ ok: false });
+    expect(checkVipIdFormat('1 2')).toMatchObject({ ok: false });
   });
 });
 
