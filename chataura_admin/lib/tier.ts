@@ -62,6 +62,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/banners': 'manager',
   '/countries': 'manager',
   '/star-accounts': 'manager',
+  '/rooms': 'manager',
   '/banned-devices': 'superadmin',
 };
 

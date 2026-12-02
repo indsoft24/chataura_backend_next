@@ -685,6 +685,67 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     return { message: room.isPermanent ? 'Public room deleted' : 'Room closed' };
   }
 
+  /** Admin panel: find rooms by room id (exact or partial), title, or owner account id. */
+  async adminSearch(q: string) {
+    const term = q.trim();
+    const where: Prisma.RoomWhereInput = term
+      ? {
+          OR: [
+            { displayId: { startsWith: term } },
+            { title: { contains: term, mode: 'insensitive' } },
+            ...(/^\d{1,18}$/.test(term) ? [{ ownerId: BigInt(term) }] : []),
+            { owner: { displayId: term } },
+          ],
+        }
+      : { OR: [{ isLive: true }, { isPermanent: true }] };
+    const rows = await this.prisma.room.findMany({
+      where,
+      orderBy: [{ isLive: 'desc' }, { createdAt: 'desc' }],
+      take: 30,
+      include: {
+        owner: { select: { id: true, displayId: true, name: true, displayName: true, avatarUrl: true } },
+        _count: { select: { members: { where: { isActive: true } } } },
+      },
+    });
+    return {
+      success: true,
+      data: {
+        rooms: rows.map((r) => ({
+          id: r.id,
+          room_id: r.displayId,
+          title: r.title,
+          cover_image_url: r.coverImageUrl,
+          is_live: r.isLive && !r.endedAt,
+          is_private: r.isPrivate,
+          members: r._count.members,
+          created_at: r.createdAt,
+          ended_at: r.endedAt,
+          owner: {
+            id: r.owner.id.toString(),
+            display_id: r.owner.displayId,
+            name: r.owner.displayName || r.owner.name,
+            avatar_url: r.owner.avatarUrl,
+          },
+        })),
+      },
+    };
+  }
+
+  /** Admin panel: end a room for good (leaves the lobby, everyone is removed, no one can rejoin). */
+  async adminDelete(id: string) {
+    const room = await this.findRoom(id);
+    await this.prisma.room.update({
+      where: { id: room.id },
+      data: { isLive: false, isPermanent: false, endedAt: new Date(), hostId: null, actingHostId: null, passwordHash: null },
+    });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.roomMember.updateMany({ where: { roomId: room.id }, data: { isActive: false, hostMutedByUserId: null } });
+      await this.presence.closeAll(tx, room.id, 'room_ended');
+    });
+    this.stateChanged(room.id);
+    return { success: true, message: 'Room deleted' };
+  }
+
   async join(
     userId: bigint,
     id: string,

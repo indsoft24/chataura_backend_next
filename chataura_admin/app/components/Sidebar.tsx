@@ -50,6 +50,7 @@ const MENU_GROUPS = [
     title: 'OPERATIONS',
     items: [
       { name: 'Users', href: '/users' },
+      { name: 'Rooms', href: '/rooms' },
       { name: 'Star Accounts', href: '/star-accounts' },
       { name: 'Banned Devices', href: '/banned-devices' },
       { name: 'Coin Sellers', href: '/coin-sellers' },

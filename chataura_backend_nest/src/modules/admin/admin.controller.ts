@@ -23,6 +23,7 @@ import { MediaService } from '../media/media.service';
 import { RocketLaunchService } from '../room/rocket-launch.service';
 import { assetKeyFor, AssetSlot, LevelInput, sniffAsset } from '../room/rocket-levels';
 import { FxAssetsService } from '../fx-assets/fx-assets.service';
+import { RoomService } from '../room/room.service';
 import { RoomRewardAdminService } from '../room/room-reward/room-reward-admin.service';
 import { AdminCatalogService } from './admin-catalog.service';
 import { AdminRechargeService } from './admin-recharge.service';
@@ -81,6 +82,7 @@ export class AdminController {
     private readonly rockets: RocketLaunchService,
     private readonly fxAssets: FxAssetsService,
     private readonly roomRewards: RoomRewardAdminService,
+    private readonly rooms: RoomService,
     private readonly coinSellers: CoinSellerService,
   ) {}
 
@@ -268,6 +270,18 @@ export class AdminController {
     @Body() body?: SuspendDto,
   ) {
     return this.admin.suspend(actor, BigInt(id), body?.reason);
+  }
+
+  @MinTier('manager')
+  @Get('rooms')
+  roomSearch(@Query('q') q?: string) {
+    return this.rooms.adminSearch(q ?? '');
+  }
+
+  @MinTier('superadmin')
+  @Post('rooms/:id/delete')
+  roomDelete(@Param('id') id: string) {
+    return this.rooms.adminDelete(id);
   }
 
   @MinTier('superadmin')
