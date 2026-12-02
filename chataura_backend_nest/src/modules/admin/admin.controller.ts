@@ -24,6 +24,7 @@ import { RocketLaunchService } from '../room/rocket-launch.service';
 import { assetKeyFor, AssetSlot, LevelInput, sniffAsset } from '../room/rocket-levels';
 import { FxAssetsService } from '../fx-assets/fx-assets.service';
 import { RoomService } from '../room/room.service';
+import { moveUploadToR2 } from '../../common/utils/move-upload';
 import { RoomRewardAdminService } from '../room/room-reward/room-reward-admin.service';
 import { AdminCatalogService } from './admin-catalog.service';
 import { AdminRechargeService } from './admin-recharge.service';
@@ -176,7 +177,9 @@ export class AdminController {
   @Throttle({ default: { limit: 60, ttl: seconds(60) } })
   @Post('upload')
   async upload(@Req() req: FastifyRequest) {
-    const url = await this.media.storeFromRequest(req as any);
+    const stored = await this.media.storeFromRequest(req as any);
+    // catalog files live on the CDN (R2), not on the server's disk
+    const url = await moveUploadToR2(stored);
     if (!url) {
       throw new BadRequestException({
         success: false,

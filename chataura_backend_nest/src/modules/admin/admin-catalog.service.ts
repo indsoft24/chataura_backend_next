@@ -24,6 +24,7 @@ import {
 } from '../../common/utils/gift-category';
 import { allocateGiftKey, isUniqueViolation } from '../../common/utils/gift-key';
 import { extractVideoPoster } from '../../common/utils/video-poster';
+import { moveUploadToR2 } from '../../common/utils/move-upload';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import {
   LUCKY_REBATE_DEFAULT_MAX_PCT,
@@ -74,7 +75,7 @@ export class AdminCatalogService {
           'http://localhost:3000',
         ),
       });
-      if (poster) imageUrl = poster;
+      if (poster) imageUrl = (await moveUploadToR2(poster)) ?? poster;
     }
     return { imageUrl, animationUrl };
   }
