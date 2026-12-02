@@ -8,8 +8,8 @@ export const SVIP_PRIVILEGE_LEVEL = 1;
 /** Lowest SVIP level with hidden profile visits. */
 export const SVIP_STEALTH_LEVEL = 2;
 
-/** Lowest SVIP level that hosts cannot kick. */
-export const SVIP_KICK_PROTECT_LEVEL = 3;
+/** Lowest SVIP level that hosts cannot kick. Parked at 7 (was 3): see docs/PARKED_SVIP_FEATURES.md. */
+export const SVIP_KICK_PROTECT_LEVEL = 7;
 
 /** Lowest SVIP level that earns extra XP, and the extra share (+20%). */
 export const SVIP_XP_BOOST_LEVEL = 2;
@@ -52,7 +52,7 @@ export async function assertSvipLevel(
   });
 }
 
-/** 403 SVIP_KICK_PROTECTED when the member holds SVIP 3 or higher (hosts cannot kick them). */
+/** 403 SVIP_KICK_PROTECTED when the member holds SVIP_KICK_PROTECT_LEVEL or higher (hosts cannot kick them). */
 export async function assertKickable(tx: Tx, userId: bigint) {
   if ((await svipLevelFor(tx, userId)) < SVIP_KICK_PROTECT_LEVEL) return;
   throw new ForbiddenException({

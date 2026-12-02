@@ -9,11 +9,12 @@ const tx = (level: number | null): any => ({
 });
 
 describe('assertKickable', () => {
-  it('blocks the kick of an SVIP 3 member', async () => {
-    await expect(assertKickable(tx(3), 1n)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(assertKickable(tx(5), 1n)).rejects.toBeInstanceOf(ForbiddenException);
+  it('blocks the kick of an SVIP 7+ member (parked level)', async () => {
+    await expect(assertKickable(tx(7), 1n)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(assertKickable(tx(9), 1n)).rejects.toBeInstanceOf(ForbiddenException);
   });
-  it('allows SVIP 1 and 2 and non-members', async () => {
+  it('allows SVIP 1 to 6 and non-members', async () => {
+    await expect(assertKickable(tx(3), 1n)).resolves.toBeUndefined();
     await expect(assertKickable(tx(2), 1n)).resolves.toBeUndefined();
     await expect(assertKickable(tx(1), 1n)).resolves.toBeUndefined();
     await expect(assertKickable(tx(null), 1n)).resolves.toBeUndefined();
