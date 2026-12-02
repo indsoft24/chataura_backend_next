@@ -232,6 +232,25 @@ export class SvipExtrasService {
     };
   }
 
+  /** Items that are live right now (approved): super admin can take any of them down. */
+  async adminLive() {
+    const [motion, themes] = await Promise.all([
+      this.prisma.userSvip.findMany({ where: { motionAvatarUrl: { not: null } }, select: { userId: true, motionAvatarUrl: true }, take: 200 }),
+      this.prisma.roomTheme.findMany({ where: { ownerUserId: { not: null }, status: 'approved' }, orderBy: { id: 'desc' }, take: 200 }),
+    ]);
+    const ids = [...new Set([...motion.map((m) => m.userId), ...themes.map((t) => t.ownerUserId!)])];
+    const users = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, displayId: true, name: true, displayName: true } });
+    const by = new Map(users.map((u) => [u.id.toString(), u]));
+    const who = (id: bigint) => {
+      const u = by.get(id.toString());
+      return { user_id: id.toString(), display_id: u?.displayId ?? null, name: u?.displayName || u?.name || null };
+    };
+    return {
+      motion: motion.map((m) => ({ ...who(m.userId), url: m.motionAvatarUrl })),
+      themes: themes.map((t) => ({ ...who(t.ownerUserId!), id: Number(t.id), name: t.name, url: t.imageUrl, slot: t.slot })),
+    };
+  }
+
   async adminApproveMotion(adminId: bigint, userId: bigint) {
     const pend = await this.prisma.svipMotionPhoto.findUnique({ where: { userId } });
     if (!pend || pend.status !== 'pending' || !pend.pendingUrl) throw new NotFoundException('Nothing to approve');

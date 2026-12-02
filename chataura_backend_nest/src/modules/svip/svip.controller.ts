@@ -126,6 +126,12 @@ export class SvipAdminController {
     return this.extras.adminPending();
   }
 
+  @MinTier('superadmin')
+  @Get('review/live')
+  reviewLive() {
+    return this.extras.adminLive();
+  }
+
   @MinTier('manager')
   @Post('review/motion/:userId/approve')
   approveMotion(@CurrentUser() admin: AuthUser, @Param('userId') userId: string) {
