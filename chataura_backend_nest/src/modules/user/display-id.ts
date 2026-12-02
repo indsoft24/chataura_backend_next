@@ -6,7 +6,7 @@ const MIN = 1_000_000;
 const SPAN = 9_000_000;
 
 /**
- * A random public ID that is not anyone's display_id AND not anyone's internal account id, so a
+ * A random public ID that is not anyone's display_id (nor an original id parked by an SVIP 3 own ID) AND not anyone's internal account id, so a
  * number typed into search / profile lookup can never mean two different people.
  */
 export async function generateDisplayId(prisma: PrismaService): Promise<string> {
@@ -14,7 +14,7 @@ export async function generateDisplayId(prisma: PrismaService): Promise<string> 
     const n = MIN + Math.floor(Math.random() * SPAN);
     const id = String(n);
     const taken = await prisma.user.findFirst({
-      where: { OR: [{ displayId: id }, { id: BigInt(n) }] },
+      where: { OR: [{ displayId: id }, { originalDisplayId: id }, { id: BigInt(n) }] },
       select: { id: true },
     });
     if (!taken) return id;

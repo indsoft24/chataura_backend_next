@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { svipFullLevelOf } from './svip-chrome';
+import { SVIP_EXTRAS_LEVEL, extrasActive } from './svip-extras.rules';
 
 /** Lowest SVIP level that unlocks the functional privileges (pictures, visitors, profile background). */
 export const SVIP_PRIVILEGE_LEVEL = 1;
@@ -59,4 +60,23 @@ export async function assertKickable(tx: Tx, userId: bigint) {
     success: false,
     error: { code: 'SVIP_KICK_PROTECTED', message: 'This member has SVIP kick protection' },
   });
+}
+
+/**
+ * A member's own (SVIP 3) room theme may be used only in a room that member owns, only after an admin approved it,
+ * and only while the member still holds SVIP 3+. Normal admin themes (no owner) are always allowed.
+ */
+export async function assertThemeUsable(tx: Tx, roomOwnerId: bigint, themeId: bigint) {
+  const t = await tx.roomTheme.findUnique({ where: { id: themeId }, select: { ownerUserId: true, status: true } });
+  if (!t || t.ownerUserId == null) return;
+  if (t.ownerUserId !== roomOwnerId || t.status !== 'approved') {
+    throw new ForbiddenException({ success: false, error: { code: 'THEME_NOT_YOURS', message: 'This theme cannot be used here' } });
+  }
+  const svip = await tx.userSvip.findUnique({ where: { userId: roomOwnerId }, select: { level: true, status: true } });
+  if (!extrasActive(svip)) {
+    throw new ForbiddenException({
+      success: false,
+      error: { code: 'SVIP_REQUIRED', message: 'Your custom themes work while you have SVIP 3', required_level: SVIP_EXTRAS_LEVEL },
+    });
+  }
 }

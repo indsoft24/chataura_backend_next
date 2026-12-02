@@ -1,4 +1,4 @@
-import { assertSvipLevel, SVIP_PRIVILEGE_LEVEL, assertKickable } from '../svip/svip-gates';
+import { assertSvipLevel, SVIP_PRIVILEGE_LEVEL, assertKickable, assertThemeUsable } from '../svip/svip-gates';
 import { SvipChromeRow, svipClientFields, svipFullLevelOf, svipLevelOf } from '../svip/svip-chrome';
 import { bandForXp, ensureLaravelLevelBands } from '../gamification/level-bands';
 import { readMemberTimeoutSeconds } from './room-state/room-runtime.config';
@@ -362,7 +362,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
 
   async themes() {
     const rows = await this.prisma.roomTheme.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ownerUserId: null },
       orderBy: { id: 'asc' },
     });
     return rows.map((t) => ({
@@ -484,6 +484,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     const passwordHash = isPrivate
       ? await bcrypt.hash(String(body.password).trim(), 10)
       : null;
+    if (body.theme_id) await assertThemeUsable(this.prisma, userId, BigInt(body.theme_id));
     const displayId = await this.uniqueDisplayId();
     const globalVideo = await this.isGlobalVideoEnabled();
     const isAudioOnly = body.settings?.allow_video === false;
@@ -573,6 +574,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
           },
         });
       }
+      if (body.theme_id) await assertThemeUsable(this.prisma, room.ownerId, BigInt(String(body.theme_id)));
       const updated = await this.prisma.room.update({
         where: { id: room.id },
         data: { themeId: BigInt(String(body.theme_id)) },
@@ -587,6 +589,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       const globalVideo = await this.isGlobalVideoEnabled();
       return this.serializeRoom(updated, globalVideo);
     }
+    if (body.theme_id) await assertThemeUsable(this.prisma, room.ownerId, BigInt(String(body.theme_id)));
     const cover = coverUrlFromBody(body);
     const rawMax =
       body.max_seats !== undefined && body.max_seats !== null

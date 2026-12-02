@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 /**
  * Public art / gift / fx files are served from one CDN host (Cloudflare R2 behind cdn.chataura.in).
@@ -47,4 +47,28 @@ export function toCdnUrl(url: string): string {
   const rest = url.slice(OLD_GCS_PREFIX.length); // <bucket>/<path>
   const slash = rest.indexOf('/');
   return slash < 0 ? url : `${base}/${rest.slice(slash + 1)}`;
+}
+
+/** Upload bytes straight to R2 and return the public CDN link. Only call when r2Configured(). */
+export async function putR2Buffer(opts: { body: Buffer; objectPath: string; contentType: string; cacheControl?: string }): Promise<string> {
+  await r2().send(
+    new PutObjectCommand({
+      Bucket: process.env.R2_BUCKET!,
+      Key: opts.objectPath,
+      Body: opts.body,
+      ContentType: opts.contentType,
+      CacheControl: opts.cacheControl ?? 'public, max-age=31536000, immutable',
+    }),
+  );
+  return `${assetPublicBase()}/${opts.objectPath}`;
+}
+
+/** Delete the R2 object behind one of our CDN links. Returns false when the link is not ours (nothing is touched). */
+export async function deleteR2ByUrl(url: string | null | undefined): Promise<boolean> {
+  const base = assetPublicBase();
+  if (!url || !base || !r2Configured() || !url.startsWith(`${base}/`)) return false;
+  const key = url.slice(base.length + 1).split('?')[0];
+  if (!key || key.includes('..')) return false;
+  await r2().send(new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET!, Key: key }));
+  return true;
 }

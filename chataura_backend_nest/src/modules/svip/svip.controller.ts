@@ -17,6 +17,7 @@ import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { MinTier } from '../../common/decorators/min-tier.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { SvipAdminService } from './svip-admin.service';
+import { SvipExtrasService } from './svip-extras.service';
 import { SvipPrivilegesService } from './svip-privileges.service';
 import { SvipSellerService } from './svip-seller.service';
 import { SvipService } from './svip.service';
@@ -115,7 +116,51 @@ export class SvipAdminController {
   constructor(
     private readonly svip: SvipService,
     private readonly admin: SvipAdminService,
+    private readonly extras: SvipExtrasService,
   ) {}
+
+  // ---- SVIP 3 review queue: animated pictures and custom room themes wait here until approved ----
+  @MinTier('manager')
+  @Get('review')
+  reviewQueue() {
+    return this.extras.adminPending();
+  }
+
+  @MinTier('manager')
+  @Post('review/motion/:userId/approve')
+  approveMotion(@CurrentUser() admin: AuthUser, @Param('userId') userId: string) {
+    return this.extras.adminApproveMotion(admin.id, parseId(userId));
+  }
+
+  @MinTier('manager')
+  @Post('review/motion/:userId/reject')
+  rejectMotion(@CurrentUser() admin: AuthUser, @Param('userId') userId: string, @Body() body: { reason?: string }) {
+    return this.extras.adminRejectMotion(admin.id, parseId(userId), body?.reason);
+  }
+
+  @MinTier('superadmin')
+  @Post('review/motion/:userId/remove')
+  removeMotion(@Param('userId') userId: string) {
+    return this.extras.adminRemoveMotion(parseId(userId));
+  }
+
+  @MinTier('manager')
+  @Post('review/themes/:id/approve')
+  approveTheme(@CurrentUser() admin: AuthUser, @Param('id') id: string) {
+    return this.extras.adminApproveTheme(admin.id, parseId(id));
+  }
+
+  @MinTier('manager')
+  @Post('review/themes/:id/reject')
+  rejectTheme(@CurrentUser() admin: AuthUser, @Param('id') id: string, @Body() body: { reason?: string }) {
+    return this.extras.adminRejectTheme(admin.id, parseId(id), body?.reason);
+  }
+
+  @MinTier('superadmin')
+  @Post('review/themes/:id/remove')
+  removeTheme(@CurrentUser() admin: AuthUser, @Param('id') id: string) {
+    return this.extras.adminRemoveTheme(admin.id, parseId(id));
+  }
 
   @MinTier('superadmin')
   @Get('config')
@@ -226,5 +271,48 @@ export class SvipPrivilegesController {
   @Delete('svip/profile-background')
   clearBackground(@CurrentUser() user: AuthUser) {
     return this.privileges.setProfileBackground(user.id, null);
+  }
+}
+
+/** SVIP 3 extras: own ID, animated profile picture, two custom room themes. */
+@Controller('svip/extras')
+export class SvipExtrasController {
+  constructor(private readonly extras: SvipExtrasService) {}
+
+  @Get()
+  overview(@CurrentUser() user: AuthUser) {
+    return this.extras.overview(user.id);
+  }
+
+  /** ?id=12345678 -> { available, message } */
+  @Throttle({ default: { limit: 20, ttl: seconds(60) } })
+  @Get('id/check')
+  checkId(@CurrentUser() user: AuthUser, @Query('id') id?: string) {
+    return this.extras.checkVipId(user.id, id);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: seconds(60) } })
+  @Post('id')
+  setId(@CurrentUser() user: AuthUser, @Body() body: { id?: string }) {
+    return this.extras.setVipId(user.id, body?.id);
+  }
+
+  /** Multipart "file": GIF / animated WebP / short MP4. Goes to the admin first. */
+  @Throttle({ default: { limit: 5, ttl: seconds(60) } })
+  @Post('motion-photo')
+  motion(@CurrentUser() user: AuthUser, @Req() req: FastifyRequest) {
+    return this.extras.submitMotion(user.id, req);
+  }
+
+  @Delete('motion-photo')
+  removeMotion(@CurrentUser() user: AuthUser) {
+    return this.extras.removeMotion(user.id);
+  }
+
+  /** Multipart "file" + "name". At most 2 per member, ever; goes to the admin first. */
+  @Throttle({ default: { limit: 5, ttl: seconds(60) } })
+  @Post('themes')
+  addTheme(@CurrentUser() user: AuthUser, @Req() req: FastifyRequest) {
+    return this.extras.submitTheme(user.id, req);
   }
 }

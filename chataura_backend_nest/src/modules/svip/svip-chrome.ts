@@ -15,6 +15,8 @@ export type SvipChromeRow =
       micWaveOn: boolean;
       profileBgUrl?: string | null;
       profileBgUrls?: string[];
+      vipId?: string | null;
+      motionAvatarUrl?: string | null;
       periodEndsAt?: Date;
     }
   | null
@@ -59,6 +61,9 @@ export function svipClientFields(m: SvipChromeRow) {
           mic_wave: full && m!.micWaveOn,
           // The level's animated profile background (video lives on GCS, URL in the app); off in grace like the other extra perks.
           profile_video: full,
+          // SVIP 3: the member's own ID (the app draws it colourful) and animated profile picture (profile page + room seat).
+          vip_id: level >= 3 ? (m!.vipId ?? null) : null,
+          motion_avatar: level >= 3 ? (m!.motionAvatarUrl ?? null) : null,
         }
       : null,
   };
