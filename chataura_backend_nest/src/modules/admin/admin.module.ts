@@ -9,6 +9,7 @@ import { AdminCatalogService } from './admin-catalog.service';
 import { AdminController } from './admin.controller';
 import { AdminRechargeService } from './admin-recharge.service';
 import { AdminService } from './admin.service';
+import { AdminPrivateFramesService } from './admin-private-frames.service';
 
 @Module({
   imports: [MediaModule, WalletModule, RoomModule, FxAssetsModule],
@@ -17,6 +18,7 @@ import { AdminService } from './admin.service';
     AdminService,
     AdminCatalogService,
     AdminRechargeService,
+    AdminPrivateFramesService,
     { provide: APP_INTERCEPTOR, useClass: AdminApprovalInterceptor },
   ],
   exports: [AdminService, AdminCatalogService],

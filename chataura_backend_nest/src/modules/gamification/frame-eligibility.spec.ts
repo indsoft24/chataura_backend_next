@@ -17,6 +17,7 @@ const frames = [
   f(7, 'RELATIONSHIP', 'rel_frame_cp_normal'),
   f(8, 'RELATIONSHIP', 'rel_frame_cp_rank1'),
   f(9, 'RELATIONSHIP', 'rel_frame_bcp_normal'),
+  f(10, 'private', 'private_super_bd'),
 ];
 const now = new Date('2026-10-16T12:00:00Z');
 const base = { frames, unlocks: [], role: 'user', staffBadgeType: null, isStarAccount: false, relationships: [], now };
@@ -107,5 +108,14 @@ describe('helpers', () => {
 
   it('only CP / BCP relationships unlock frames', () => {
     expect(relationshipFrameSlugs('friend', false)).toEqual([]);
+  });
+
+  it('private frame: only from an admin grant, and not after it ends', () => {
+    const grant = { frameId: 10n, coinsPaid: 0, unlockType: 'private' };
+    expect(eligibleFrames({ ...base, unlocks: [{ ...grant, expiresAt: null }] }).has('10')).toBe(true);
+    expect(eligibleFrames({ ...base, unlocks: [{ ...grant, expiresAt: new Date('2026-12-01T00:00:00Z') }] }).has('10')).toBe(true);
+    expect(eligibleFrames({ ...base, unlocks: [{ ...grant, expiresAt: new Date('2026-10-01T00:00:00Z') }] }).has('10')).toBe(false);
+    expect(eligibleFrames({ ...base, unlocks: [{ ...grant, unlockType: 'shop', expiresAt: null }] }).has('10')).toBe(false);
+    expect(eligibleFrames({ ...base }).has('10')).toBe(false);
   });
 });

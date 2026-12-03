@@ -53,6 +53,7 @@ const STANDARD_CATEGORIES = [
   'seat',
   'vip',
   'event',
+  'private',
 ];
 
 function getCategoryStyle(cat: string) {

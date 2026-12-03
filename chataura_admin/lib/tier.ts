@@ -56,6 +56,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/relationships': 'manager',
   '/stickers': 'manager',
   '/frames': 'manager',
+  '/private-frames': 'manager',
   '/role-frames': 'manager',
   '/entry-bars': 'manager',
   '/room-themes': 'manager',

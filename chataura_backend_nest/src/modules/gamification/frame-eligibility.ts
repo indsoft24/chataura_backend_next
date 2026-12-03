@@ -59,6 +59,8 @@ export function eligibleFrames(input: EligibilityInput): Map<string, FrameSource
     if ((f.category === 'rocket' || f.category === 'rank') && !REWARD_UNLOCKS.has(u.unlockType ?? '')) continue;
     // SVIP frames count only while SVIP grants them (expiry follows the membership).
     if (f.category === 'svip' && u.unlockType !== 'svip') continue;
+    // Private frames (admin gives one to one member) count only from that grant; it may carry an end date.
+    if (f.category === 'private' && u.unlockType !== 'private') continue;
     // C.S comes from the star flag below, never from an unlock row.
     if (f.category === 'special') continue;
     out.set(f.id.toString(), sourceOfUnlock(f.category, u));

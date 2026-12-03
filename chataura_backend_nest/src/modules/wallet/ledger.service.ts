@@ -32,8 +32,8 @@ export interface LockedUser {
   last_streak_at: Date | null;
 }
 
-/** Frames won (rocket, daily rank), given by admin (support) or granted by SVIP — never sold or auto-unlocked. */
-export const REWARD_ONLY_FRAME_CATEGORIES = ['rocket', 'rank', 'special', 'svip', 'role'];
+/** Frames won (rocket, daily rank), given by admin (support, private) or granted by SVIP — never sold or auto-unlocked. */
+export const REWARD_ONLY_FRAME_CATEGORIES = ['rocket', 'rank', 'special', 'svip', 'role', 'private'];
 
 @Injectable()
 export class LedgerService {

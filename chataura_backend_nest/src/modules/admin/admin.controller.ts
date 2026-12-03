@@ -24,6 +24,7 @@ import { RocketLaunchService } from '../room/rocket-launch.service';
 import { assetKeyFor, AssetSlot, LevelInput, sniffAsset } from '../room/rocket-levels';
 import { FxAssetsService } from '../fx-assets/fx-assets.service';
 import { RoomService } from '../room/room.service';
+import { AdminPrivateFramesService } from './admin-private-frames.service';
 import { moveUploadToR2 } from '../../common/utils/move-upload';
 import { RoomRewardAdminService } from '../room/room-reward/room-reward-admin.service';
 import { AdminCatalogService } from './admin-catalog.service';
@@ -84,6 +85,7 @@ export class AdminController {
     private readonly fxAssets: FxAssetsService,
     private readonly roomRewards: RoomRewardAdminService,
     private readonly rooms: RoomService,
+    private readonly privateFrames: AdminPrivateFramesService,
     private readonly coinSellers: CoinSellerService,
   ) {}
 
@@ -273,6 +275,38 @@ export class AdminController {
     @Body() body?: SuspendDto,
   ) {
     return this.admin.suspend(actor, BigInt(id), body?.reason);
+  }
+
+  // ---- Private frames: give one frame to one member, optional end date ----
+
+  @MinTier('manager')
+  @Get('private-frames')
+  privateFrameList() {
+    return this.privateFrames.frames();
+  }
+
+  @MinTier('manager')
+  @Get('private-frames/find-user')
+  privateFrameFindUser(@Query('q') q?: string) {
+    return this.privateFrames.findUser(q ?? '');
+  }
+
+  @MinTier('manager')
+  @Get('private-frames/:id/holders')
+  privateFrameHolders(@Param('id') id: string) {
+    return this.privateFrames.holders(parseId(id));
+  }
+
+  @MinTier('manager')
+  @Post('private-frames/:id/grant')
+  privateFrameGrant(@CurrentUser() admin: AuthUser, @Param('id') id: string, @Body() body: { user_id?: string; days?: number | string }) {
+    return this.privateFrames.grant(admin.id, parseId(id), parseId(String(body?.user_id ?? '')), body?.days);
+  }
+
+  @MinTier('manager')
+  @Post('private-frames/:id/revoke')
+  privateFrameRevoke(@Param('id') id: string, @Body() body: { user_id?: string }) {
+    return this.privateFrames.revoke(parseId(id), parseId(String(body?.user_id ?? '')));
   }
 
   @MinTier('manager')

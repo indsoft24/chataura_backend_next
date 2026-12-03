@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 
 // The controller's service deps pull in ESM-only packages; the tests pass stubs anyway.
 jest.mock('../media/media.service', () => ({ MediaService: class {} }));
+jest.mock('./admin-private-frames.service', () => ({ AdminPrivateFramesService: class {} }));
 jest.mock('../room/room.service', () => ({ RoomService: class {} }));
 jest.mock('../room/rocket-launch.service', () => ({ RocketLaunchService: class {} }));
 jest.mock('../fx-assets/fx-assets.service', () => ({ FxAssetsService: class {} }));
@@ -42,7 +43,7 @@ describe('AdminController access table', () => {
     updateSettings: jest.fn(async () => ({ ok: true })),
   };
   const admin = { adjustBalance: jest.fn(async () => ({ ok: true })) };
-  const ctrl = new AdminController(admin as any, catalog as any, ...([null, null, null, null, null, null, null] as any[]));
+  const ctrl = new AdminController(admin as any, catalog as any, ...([null, null, null, null, null, null, null, null] as any[]));
 
   it('shows a CEO only the CEO settings keys', async () => {
     expect(await ctrl.settings(staff(9, 'ceo'))).toEqual({ settings: { spin_cost: 50, gift_commission_pct: 20 } });

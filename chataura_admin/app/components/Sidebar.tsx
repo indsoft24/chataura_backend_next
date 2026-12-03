@@ -40,6 +40,7 @@ const MENU_GROUPS = [
       { name: 'Relationships', href: '/relationships' },
       { name: 'Stickers', href: '/stickers' },
       { name: 'Frames', href: '/frames' },
+      { name: 'Private Frames', href: '/private-frames' },
       { name: 'Role Frames', href: '/role-frames' },
       { name: 'Entry Bars', href: '/entry-bars' },
       { name: 'Room Themes', href: '/room-themes' },
