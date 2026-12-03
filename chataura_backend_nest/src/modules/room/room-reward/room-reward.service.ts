@@ -15,6 +15,8 @@ import {
   isQualifiedVisitor,
   nextStayStart,
   rankPartners,
+  rewardPeriodKey,
+  rewardResetAt,
 } from './room-reward.rules';
 
 type Tx = Prisma.TransactionClient;
@@ -37,6 +39,9 @@ export type RoomRewardSummary = {
   progress_percent: number;
   qualified_visitors: number;
   pending_level: number | null;
+  /** The reward week this meter counts (Monday's date, India time) and when it goes back to zero (ISO). */
+  period_key: string;
+  resets_at: string;
 };
 
 function levelForApi(l: RewardLevel) {
@@ -52,14 +57,14 @@ function levelForApi(l: RewardLevel) {
 }
 
 /**
- * Room Reward Levels engine. Lifetime room gifting (never reset) unlocks admin-defined levels;
- * each level pays the room owner and the top partners exactly once per room.
+ * Room Reward Levels engine. Room gifting THIS WEEK unlocks admin-defined levels; the meter goes back to zero
+ * every Monday 00:00 India time. Each level pays the room owner and the top partners exactly once per room per week.
  *
  * Guarantees:
- * - one payout per (room, level): DB unique key + per-room advisory lock + idempotent ledger refs
+ * - one payout per (room, week, level): DB unique key + per-room advisory lock + idempotent ledger refs
  * - levels are paid in order; a level short on qualified visitors waits as "pending" and is
  *   re-checked every minute (coins already gifted are never lost)
- * - levels added later are evaluated against the room's lifetime coins
+ * - levels added later are evaluated against the room's coins this week
  */
 @Injectable()
 export class RoomRewardService {
@@ -152,18 +157,34 @@ export class RoomRewardService {
     if (!settings.enabled || p.coins <= 0n) return false;
     if (!giftCountsForRoomReward(p.category, p.senderId, p.ownerId)) return false;
     const now = new Date();
+    const period = rewardPeriodKey(now);
+    // A row from an older week starts over from this gift (the reset job may not have run yet).
     await tx.$executeRaw`
-      INSERT INTO room_reward_progress (room_id, lifetime_coins, created_at, updated_at)
-      VALUES (${p.roomId}::uuid, ${p.coins}, ${now}, ${now})
+      INSERT INTO room_reward_progress (room_id, lifetime_coins, period_key, created_at, updated_at)
+      VALUES (${p.roomId}::uuid, ${p.coins}, ${period}, ${now}, ${now})
       ON CONFLICT (room_id) DO UPDATE
-      SET lifetime_coins = room_reward_progress.lifetime_coins + EXCLUDED.lifetime_coins,
+      SET lifetime_coins = CASE WHEN room_reward_progress.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                                THEN room_reward_progress.lifetime_coins + EXCLUDED.lifetime_coins
+                                ELSE EXCLUDED.lifetime_coins END,
+          last_level = CASE WHEN room_reward_progress.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                            THEN room_reward_progress.last_level ELSE 0 END,
+          last_level_at = CASE WHEN room_reward_progress.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                               THEN room_reward_progress.last_level_at ELSE NULL END,
+          pending_level = CASE WHEN room_reward_progress.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                               THEN room_reward_progress.pending_level ELSE NULL END,
+          pending_since = CASE WHEN room_reward_progress.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                               THEN room_reward_progress.pending_since ELSE NULL END,
+          period_key = EXCLUDED.period_key,
           updated_at = EXCLUDED.updated_at`;
     await tx.$executeRaw`
-      INSERT INTO room_reward_gifting (room_id, user_id, lifetime_coins, level_coins, last_gift_at)
-      VALUES (${p.roomId}::uuid, ${p.senderId}, ${p.coins}, ${p.coins}, ${now})
+      INSERT INTO room_reward_gifting (room_id, user_id, lifetime_coins, level_coins, period_key, last_gift_at)
+      VALUES (${p.roomId}::uuid, ${p.senderId}, ${p.coins}, ${p.coins}, ${period}, ${now})
       ON CONFLICT (room_id, user_id) DO UPDATE
       SET lifetime_coins = room_reward_gifting.lifetime_coins + EXCLUDED.lifetime_coins,
-          level_coins = room_reward_gifting.level_coins + EXCLUDED.level_coins,
+          level_coins = CASE WHEN room_reward_gifting.period_key IS NOT DISTINCT FROM EXCLUDED.period_key
+                             THEN room_reward_gifting.level_coins + EXCLUDED.level_coins
+                             ELSE EXCLUDED.level_coins END,
+          period_key = EXCLUDED.period_key,
           last_gift_at = EXCLUDED.last_gift_at`;
     return true;
   }
@@ -201,16 +222,18 @@ export class RoomRewardService {
     settings: RoomRewardSettings,
     levels: RewardLevel[],
   ): Promise<number> {
+    const period = rewardPeriodKey(new Date());
     const progress = await this.prisma.roomRewardProgress.findUnique({ where: { roomId } });
-    if (!progress) return 0;
+    // No gift yet this week = nothing to pay (an old week's coins never count).
+    if (!progress || progress.periodKey !== period) return 0;
     const paid = new Set(
       (
-        await this.prisma.roomRewardPayout.findMany({ where: { roomId }, select: { level: true } })
+        await this.prisma.roomRewardPayout.findMany({ where: { roomId, periodKey: period }, select: { level: true } })
       ).map((p) => p.level),
     );
     const due = dueLevels(levels, paid, progress.lifetimeCoins);
     if (due.length === 0) {
-      if (progress.pendingLevel != null) await this.setPending(roomId, null);
+      if (progress.pendingLevel != null) await this.setPending(roomId, null, period);
       return 0;
     }
     const room = await this.prisma.room.findUnique({
@@ -237,17 +260,17 @@ export class RoomRewardService {
     let paidCount = 0;
     for (const level of due) {
       if (qualified.length < level.minVisitors) {
-        if (progress.pendingLevel !== level.level) await this.setPending(roomId, level.level);
+        if (progress.pendingLevel !== level.level) await this.setPending(roomId, level.level, period);
         break;
       }
       const partners = rankPartners(candidates, level.partnerCount, now);
-      const done = await this.payLevel(room, level, progress.lifetimeCoins, qualified.length, partners);
+      const done = await this.payLevel(room, level, progress.lifetimeCoins, qualified.length, partners, period);
       if (done) paidCount++;
     }
     if (paidCount > 0) {
       // Next level's partner race starts from zero.
       await this.prisma.roomRewardGifting.updateMany({
-        where: { roomId, levelCoins: { gt: 0 } },
+        where: { roomId, periodKey: period, levelCoins: { gt: 0 } },
         data: { levelCoins: 0 },
       });
     }
@@ -275,9 +298,9 @@ export class RoomRewardService {
     );
   }
 
-  private async setPending(roomId: string, level: number | null) {
-    await this.prisma.roomRewardProgress.update({
-      where: { roomId },
+  private async setPending(roomId: string, level: number | null, period: string) {
+    await this.prisma.roomRewardProgress.updateMany({
+      where: { roomId, periodKey: period },
       data: { pendingLevel: level, pendingSince: level == null ? null : new Date() },
     });
   }
@@ -289,18 +312,19 @@ export class RoomRewardService {
     roomCoins: bigint,
     qualifiedCount: number,
     partners: RankedPartner[],
+    period: string,
   ): Promise<boolean> {
     const snapshot = levelForApi(level);
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'room_reward:' + room.id}))`;
       const exists = await tx.roomRewardPayout.findUnique({
-        where: { roomId_level: { roomId: room.id, level: level.level } },
+        where: { roomId_periodKey_level: { roomId: room.id, periodKey: period, level: level.level } },
         select: { id: true },
       });
       if (exists) return null;
 
-      const meta = { room_id: room.id, room_display_id: room.displayId, level: level.level };
-      const ownerRef = `room_reward_${room.id}_${level.level}_owner`;
+      const meta = { room_id: room.id, room_display_id: room.displayId, level: level.level, period };
+      const ownerRef = `room_reward_${room.id}_${period}_${level.level}_owner`;
       let ownerPaid = 0n;
       if (level.ownerReward > 0n) {
         const ownerLock = await this.ledger.lockUser(tx, room.ownerId);
@@ -321,7 +345,7 @@ export class RoomRewardService {
       const paidPartners: Array<RankedPartner & { ref: string; amount: bigint }> = [];
       for (const p of partners) {
         if (level.partnerReward <= 0n) break;
-        const ref = `room_reward_${room.id}_${level.level}_p_${p.userId}`;
+        const ref = `room_reward_${room.id}_${period}_${level.level}_p_${p.userId}`;
         const lock = await this.ledger.lockUser(tx, p.userId);
         if (!lock) continue;
         await this.ledger.creditCoins(
@@ -343,6 +367,7 @@ export class RoomRewardService {
           roomDisplayId: room.displayId,
           roomTitle: room.title,
           level: level.level,
+          periodKey: period,
           ownerId: room.ownerId,
           ownerReward: ownerPaid,
           partnerReward: level.partnerReward,
@@ -372,8 +397,9 @@ export class RoomRewardService {
         },
       });
       const progress = await tx.roomRewardProgress.findUnique({ where: { roomId: room.id } });
-      await tx.roomRewardProgress.update({
-        where: { roomId: room.id },
+      // Only this week's row: if the week rolled over while paying, the new week's meter must stay untouched.
+      await tx.roomRewardProgress.updateMany({
+        where: { roomId: room.id, periodKey: period },
         data: {
           lastLevel: Math.max(progress?.lastLevel ?? 0, level.level),
           lastLevelAt: new Date(),
@@ -438,7 +464,7 @@ export class RoomRewardService {
     const { settings } = await this.config();
     if (!settings.enabled) return;
     const rows = await this.prisma.roomRewardProgress.findMany({
-      where: { pendingLevel: { not: null } },
+      where: { pendingLevel: { not: null }, periodKey: rewardPeriodKey(new Date()) },
       select: { roomId: true },
       take: 500,
     });
@@ -460,12 +486,40 @@ export class RoomRewardService {
     const lowest = levels.filter((l) => l.isActive).sort((a, b) => (a.minRoomCoins < b.minRoomCoins ? -1 : 1))[0];
     if (!lowest) return 0;
     const rooms = await this.prisma.roomRewardProgress.findMany({
-      where: { lifetimeCoins: { gte: lowest.minRoomCoins } },
+      where: { lifetimeCoins: { gte: lowest.minRoomCoins }, periodKey: rewardPeriodKey(new Date()) },
       select: { roomId: true },
     });
     let paid = 0;
     for (const r of rooms) paid += await this.evaluate(r.roomId).catch(() => 0);
     return paid;
+  }
+
+  /**
+   * Every Monday 00:00 India time: every room's meter, pending level and partner race go back to zero. Payouts stay as history.
+   * Gifts and reads also treat an older week's row as zero, so a missed run (server down) cannot carry old coins over.
+   */
+  @Cron('0 0 * * 1', { timeZone: 'Asia/Kolkata' })
+  async weeklyReset(): Promise<void> {
+    try {
+      const n = await this.resetToCurrentWeek();
+      this.logger.log(`Room target weekly reset: ${n} rooms`);
+    } catch (e) {
+      this.logger.error(`Room target weekly reset failed: ${String(e)}`);
+    }
+  }
+
+  async resetToCurrentWeek(now = new Date()): Promise<number> {
+    const period = rewardPeriodKey(now);
+    const rooms = await this.prisma.$executeRaw`
+      UPDATE room_reward_progress
+      SET lifetime_coins = 0, last_level = 0, last_level_at = NULL, pending_level = NULL, pending_since = NULL,
+          period_key = ${period}, updated_at = now()
+      WHERE period_key IS DISTINCT FROM ${period}`;
+    await this.prisma.$executeRaw`
+      UPDATE room_reward_gifting SET level_coins = 0, period_key = ${period}
+      WHERE period_key IS DISTINCT FROM ${period}`;
+    this.summaryCache.clear();
+    return Number(rooms);
   }
 
   // ---------------------------------------------------------------- read API
@@ -487,6 +541,9 @@ export class RoomRewardService {
     const cached = this.summaryCache.get(roomId);
     if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.value;
     const { settings, levels } = await this.config();
+    const nowDate = new Date();
+    const period = rewardPeriodKey(nowDate);
+    const resetsAt = rewardResetAt(nowDate).toISOString();
     const disabled: RoomRewardSummary = {
       enabled: false,
       lifetime_coins: 0,
@@ -496,14 +553,18 @@ export class RoomRewardService {
       progress_percent: 0,
       qualified_visitors: 0,
       pending_level: null,
+      period_key: period,
+      resets_at: resetsAt,
     };
     if (!settings.enabled) return disabled;
-    const [progress, payouts, room] = await Promise.all([
+    const [progressRow, payouts, room] = await Promise.all([
       this.prisma.roomRewardProgress.findUnique({ where: { roomId } }),
-      this.prisma.roomRewardPayout.findMany({ where: { roomId }, select: { level: true } }),
+      this.prisma.roomRewardPayout.findMany({ where: { roomId, periodKey: period }, select: { level: true } }),
       this.prisma.room.findUnique({ where: { id: roomId }, select: { ownerId: true } }),
     ]);
     if (!room) return disabled;
+    // A row from an older week counts as zero.
+    const progress = progressRow && progressRow.periodKey === period ? progressRow : null;
     const paid = new Set(payouts.map((p) => p.level));
     const coins = progress?.lifetimeCoins ?? 0n;
     const next = nextLevel(levels, paid);
@@ -528,6 +589,8 @@ export class RoomRewardService {
       progress_percent: pct,
       qualified_visitors: qualified.length,
       pending_level: progress?.pendingLevel ?? null,
+      period_key: period,
+      resets_at: resetsAt,
     };
     this.summaryCache.set(roomId, { at: Date.now(), value });
     return value;
@@ -539,7 +602,7 @@ export class RoomRewardService {
     const { settings, levels } = await this.config();
     const summary = await this.summary(room.id);
     const paid = await this.prisma.roomRewardPayout.findMany({
-      where: { roomId: room.id },
+      where: { roomId: room.id, periodKey: summary.period_key },
       select: { level: true, createdAt: true },
     });
     const paidAt = new Map(paid.map((p) => [p.level, p.createdAt]));
@@ -547,7 +610,7 @@ export class RoomRewardService {
     const [mine, member] = await Promise.all([
       this.prisma.roomRewardGifting.findUnique({
         where: { roomId_userId: { roomId: room.id, userId: viewerId } },
-        select: { levelCoins: true, lifetimeCoins: true },
+        select: { levelCoins: true, lifetimeCoins: true, periodKey: true },
       }),
       this.prisma.roomMember.findUnique({
         where: { roomId_userId: { roomId: room.id, userId: viewerId } },
@@ -581,7 +644,7 @@ export class RoomRewardService {
           member?.isActive && member.stayStartedAt
             ? Math.max(0, Math.floor((now.getTime() - member.stayStartedAt.getTime()) / 1000))
             : 0,
-        gifted_toward_level: Number(mine?.levelCoins ?? 0n),
+        gifted_toward_level: Number(mine && mine.periodKey === summary.period_key ? mine.levelCoins : 0n),
         gifted_lifetime: Number(mine?.lifetimeCoins ?? 0n),
       },
     };
@@ -628,6 +691,7 @@ export class RoomRewardService {
       room_display_id: p.roomDisplayId,
       room_title: p.roomTitle,
       level: p.level,
+      period_key: p.periodKey,
       owner_id: Number(p.ownerId),
       owner_reward: Number(p.ownerReward),
       partner_reward: Number(p.partnerReward),

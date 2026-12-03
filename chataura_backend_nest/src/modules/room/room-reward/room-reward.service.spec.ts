@@ -6,6 +6,9 @@ jest.mock('../../../common/prisma/prisma.service', () => ({ PrismaService: class
 jest.mock('../../wallet/ledger.service', () => ({ LedgerService: class {} }));
 
 import { RoomRewardService } from './room-reward.service';
+import { rewardPeriodKey } from './room-reward.rules';
+
+const THIS_WEEK = rewardPeriodKey(new Date());
 
 const ROOM = '11111111-2222-3333-4444-555555555555';
 const OWNER = 1n;
@@ -20,11 +23,18 @@ function makeWorld(opts: {
   members: Member[];
   gifting?: Record<string, bigint>;
   paidLevels?: number[];
+  /** Week the stored progress belongs to (default: this week). */
+  progressPeriod?: string;
+  /** Payouts made in another week: [week, level]. */
+  oldPayouts?: Array<[string, number]>;
 }) {
   const now = Date.now();
   const credits: Array<{ userId: bigint; amount: bigint; ref: string }> = [];
-  const payouts: Array<{ level: number; data: any }> = (opts.paidLevels ?? []).map((l) => ({ level: l, data: {} }));
-  const progress = { roomId: ROOM, lifetimeCoins: opts.coins, lastLevel: 0, pendingLevel: null as number | null };
+  const payouts: Array<{ level: number; period: string; data: any }> = [
+    ...(opts.paidLevels ?? []).map((l) => ({ level: l, period: THIS_WEEK, data: {} })),
+    ...(opts.oldPayouts ?? []).map(([period, l]) => ({ level: l, period, data: {} })),
+  ];
+  const progress = { roomId: ROOM, lifetimeCoins: opts.coins, lastLevel: 0, pendingLevel: null as number | null, periodKey: opts.progressPeriod ?? THIS_WEEK };
   let levelCoinsReset = 0;
   const events: string[] = [];
 
@@ -43,14 +53,20 @@ function makeWorld(opts: {
     roomRewardLevel: { findMany: async () => levels.map((l) => ({ ...l })) },
     roomRewardProgress: {
       findUnique: async () => ({ ...progress }),
-      update: async ({ data }: any) => Object.assign(progress, data),
+      updateMany: async ({ where, data }: any) => {
+        if (where.periodKey && where.periodKey !== progress.periodKey) return { count: 0 };
+        Object.assign(progress, data);
+        return { count: 1 };
+      },
     },
     roomRewardPayout: {
-      findMany: async () => payouts.map((p) => ({ level: p.level })),
+      findMany: async ({ where }: any) => payouts.filter((p) => !where?.periodKey || p.period === where.periodKey).map((p) => ({ level: p.level })),
       findUnique: async ({ where }: any) =>
-        payouts.find((p) => p.level === where.roomId_level.level) ? { id: 1n } : null,
+        payouts.find((p) => p.level === where.roomId_periodKey_level.level && p.period === where.roomId_periodKey_level.periodKey)
+          ? { id: 1n }
+          : null,
       create: async ({ data }: any) => {
-        payouts.push({ level: data.level, data });
+        payouts.push({ level: data.level, period: data.periodKey, data });
         return { id: BigInt(payouts.length), ...data };
       },
     },
@@ -138,5 +154,25 @@ describe('RoomRewardService.evaluate', () => {
     const w = makeWorld({ enabled: false, coins: 999n, members: [w0.member(5n, 30), w0.member(6n, 30)] });
     expect(await w.service.evaluate(ROOM)).toBe(0);
     expect(w.payouts).toEqual([]);
+  });
+
+  it('coins from an older week never count (the meter starts again each Monday)', async () => {
+    const w0 = makeWorld({ coins: 0n, members: [] });
+    const w = makeWorld({ coins: 999n, members: [w0.member(5n, 30), w0.member(6n, 30)], progressPeriod: '2020-01-06' });
+    expect(await w.service.evaluate(ROOM)).toBe(0);
+    expect(w.credits).toEqual([]);
+    expect(w.payouts).toEqual([]);
+  });
+
+  it('a level paid in an earlier week can be paid again this week, once', async () => {
+    const w0 = makeWorld({ coins: 0n, members: [] });
+    const w = makeWorld({
+      coins: 150n,
+      members: [w0.member(5n, 30), w0.member(6n, 30)],
+      oldPayouts: [['2020-01-06', 1], ['2020-01-06', 2]],
+    });
+    expect(await w.service.evaluate(ROOM)).toBe(1);
+    expect(w.credits.every((c) => c.ref.includes(`_${THIS_WEEK}_1_`))).toBe(true);
+    expect(await w.service.evaluate(ROOM)).toBe(0); // not twice in the same week
   });
 });

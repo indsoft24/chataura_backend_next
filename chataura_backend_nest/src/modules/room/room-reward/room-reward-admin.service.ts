@@ -1,3 +1,4 @@
+import { rewardPeriodKey } from './room-reward.rules';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/prisma/prisma.service';
@@ -81,8 +82,8 @@ export class RoomRewardAdminService {
   async overview() {
     const [agg, rooms, pending, recipients] = await Promise.all([
       this.prisma.roomRewardPayout.aggregate({ _sum: { totalPaid: true }, _count: { _all: true } }),
-      this.prisma.roomRewardProgress.count({ where: { lifetimeCoins: { gt: 0 } } }),
-      this.prisma.roomRewardProgress.count({ where: { pendingLevel: { not: null } } }),
+      this.prisma.roomRewardProgress.count({ where: { lifetimeCoins: { gt: 0 }, periodKey: rewardPeriodKey(new Date()) } }),
+      this.prisma.roomRewardProgress.count({ where: { pendingLevel: { not: null }, periodKey: rewardPeriodKey(new Date()) } }),
       this.prisma.roomRewardRecipient.count(),
     ]);
     const { settings } = await this.rewards.config();
@@ -136,10 +137,10 @@ export class RoomRewardAdminService {
     if (issues.length === 0 && lowest != null) {
       const [progress, payouts] = await Promise.all([
         this.prisma.roomRewardProgress.findMany({
-          where: { lifetimeCoins: { gte: lowest } },
+          where: { lifetimeCoins: { gte: lowest }, periodKey: rewardPeriodKey(new Date()) },
           select: { roomId: true, lifetimeCoins: true },
         }),
-        this.prisma.roomRewardPayout.findMany({ select: { roomId: true, level: true } }),
+        this.prisma.roomRewardPayout.findMany({ where: { periodKey: rewardPeriodKey(new Date()) }, select: { roomId: true, level: true } }),
       ]);
       const paid = new Set(payouts.map((p) => `${p.roomId}:${p.level}`));
       for (const l of active) {
@@ -238,6 +239,7 @@ export class RoomRewardAdminService {
     const page = Math.max(Number(q.page ?? 1) || 1, 1);
     const search = (q.search ?? '').trim();
     const where: Prisma.RoomRewardProgressWhereInput = {
+      periodKey: rewardPeriodKey(new Date()),
       ...(q.pending === 'true' ? { pendingLevel: { not: null } } : {}),
       ...(search
         ? {
@@ -270,7 +272,7 @@ export class RoomRewardAdminService {
         skip: (page - 1) * take,
         take,
       }),
-      this.prisma.roomRewardPayout.findMany({ select: { roomId: true, level: true } }),
+      this.prisma.roomRewardPayout.findMany({ where: { periodKey: rewardPeriodKey(new Date()) }, select: { roomId: true, level: true } }),
     ]);
     const { levels } = await this.rewards.config();
     const paidBy = new Map<string, Set<number>>();

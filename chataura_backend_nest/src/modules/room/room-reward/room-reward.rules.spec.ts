@@ -1,4 +1,7 @@
 import {
+  rewardPeriodKey,
+  rewardResetAt,
+  rewardWeekStart,
   giftCountsForRoomReward,
   isQualifiedVisitor,
   nextStayStart,
@@ -73,5 +76,26 @@ describe('counted gifts', () => {
     expect(giftCountsForRoomReward('cp', 2n, 1n)).toBe(false);
     expect(giftCountsForRoomReward('BCP', 2n, 1n)).toBe(false);
     expect(giftCountsForRoomReward('standard', 1n, 1n)).toBe(false);
+  });
+});
+
+describe('reward week (Monday 00:00 India time)', () => {
+  it('Sunday night and Monday morning India time are different weeks', () => {
+    // Sun 6 Dec 2026 23:59 IST = 18:29 UTC ; Mon 7 Dec 00:00 IST = Sun 18:30 UTC
+    expect(rewardPeriodKey(new Date('2026-12-06T18:29:59Z'))).toBe('2026-11-30');
+    expect(rewardPeriodKey(new Date('2026-12-06T18:30:00Z'))).toBe('2026-12-07');
+    expect(rewardPeriodKey(new Date('2026-12-09T05:00:00Z'))).toBe('2026-12-07');
+  });
+  it('the week starts and ends on Monday 00:00 IST', () => {
+    const now = new Date('2026-12-09T05:00:00Z');
+    expect(rewardWeekStart(now).toISOString()).toBe('2026-12-06T18:30:00.000Z');
+    expect(rewardResetAt(now).toISOString()).toBe('2026-12-13T18:30:00.000Z');
+  });
+  it('a UTC date that is still Sunday in UTC but Monday in India belongs to the new week', () => {
+    expect(rewardPeriodKey(new Date('2026-12-06T20:00:00Z'))).toBe('2026-12-07');
+  });
+  it('works across a year end', () => {
+    expect(rewardPeriodKey(new Date('2027-01-03T10:00:00Z'))).toBe('2026-12-28');
+    expect(rewardPeriodKey(new Date('2027-01-04T10:00:00Z'))).toBe('2027-01-04');
   });
 });

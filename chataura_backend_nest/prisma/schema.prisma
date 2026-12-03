@@ -1668,11 +1668,13 @@ model RoomRewardLevel {
   @@map("room_reward_levels")
 }
 
-/// Lifetime progress of one room (never reset).
+/// Progress of one room for the current reward week (Monday 00:00 India time); it goes back to zero every week.
 model RoomRewardProgress {
   roomId        String    @id @map("room_id") @db.Uuid
-  /// Qualifying gift coins sent in the room since the feature started (CP/BCP and owner's own excluded).
+  /// Qualifying gift coins sent in the room THIS WEEK (CP/BCP and owner's own excluded). Name kept from when it never reset.
   lifetimeCoins BigInt    @default(0) @map("lifetime_coins")
+  /// The reward week this row counts (Monday's date, India time). A different week = stale, treated as zero.
+  periodKey     String?   @map("period_key") @db.VarChar(10)
   /// Highest level paid (display cache; payouts are the record).
   lastLevel     Int       @default(0) @map("last_level")
   lastLevelAt   DateTime? @map("last_level_at") @db.Timestamptz(6)
@@ -1695,6 +1697,8 @@ model RoomRewardGifting {
   lifetimeCoins BigInt    @default(0) @map("lifetime_coins")
   /// Coins gifted since the room's previous level completed (reset to 0 at each completion).
   levelCoins    BigInt    @default(0) @map("level_coins")
+  /// The reward week level_coins counts; a different week = start from zero.
+  periodKey     String?   @map("period_key") @db.VarChar(10)
   lastGiftAt    DateTime? @map("last_gift_at") @db.Timestamptz(6)
 
   room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
@@ -1713,6 +1717,8 @@ model RoomRewardPayout {
   roomDisplayId     String?  @map("room_display_id") @db.VarChar(8)
   roomTitle         String?  @map("room_title") @db.VarChar(255)
   level             Int
+  /// The reward week this level was paid for (Monday's date, India time), or "before-weekly" for old payouts.
+  periodKey         String   @map("period_key") @db.VarChar(16)
   ownerId           BigInt   @map("owner_id")
   ownerReward       BigInt   @map("owner_reward")
   partnerReward     BigInt   @map("partner_reward")
@@ -1727,7 +1733,7 @@ model RoomRewardPayout {
 
   recipients RoomRewardRecipient[]
 
-  @@unique([roomId, level])
+  @@unique([roomId, periodKey, level])
   @@index([createdAt])
   @@index([ownerId, createdAt])
   @@map("room_reward_payouts")
