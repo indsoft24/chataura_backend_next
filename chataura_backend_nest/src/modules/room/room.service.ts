@@ -1128,6 +1128,55 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     return { is_blocked: !!blocked, room_id: room.id };
   }
 
+  /**
+   * Host view of the co-host and staff admins, in the room or not, so a host can free a slot
+   * held by someone who has left.
+   */
+  async staffList(actorId: bigint, id: string) {
+    const room = await this.findRoom(id);
+    this.assertHostAuthority(room, actorId);
+    const userSelect = {
+      id: true,
+      name: true,
+      displayName: true,
+      avatarUrl: true,
+      displayId: true,
+      level: true,
+    } as const;
+    const [coHost, rows] = await Promise.all([
+      room.coHostId
+        ? this.prisma.user.findUnique({ where: { id: room.coHostId }, select: userSelect })
+        : Promise.resolve(null),
+      this.prisma.roomStaffAdmin.findMany({
+        where: { roomId: room.id },
+        orderBy: { id: 'asc' },
+        include: { user: { select: userSelect } },
+      }),
+    ]);
+    const ids = [...rows.map((r) => r.userId), ...(coHost ? [coHost.id] : [])];
+    const active = await this.prisma.roomMember.findMany({
+      where: { roomId: room.id, userId: { in: ids }, isActive: true },
+      select: { userId: true },
+    });
+    const present = new Set(active.map((m) => m.userId.toString()));
+    type StaffUser = NonNullable<typeof coHost>;
+    const view = (u: StaffUser, role: string, since?: Date) => ({
+      user_id: Number(u.id),
+      display_id: u.displayId,
+      name: u.displayName ?? u.name,
+      avatar: u.avatarUrl,
+      level: u.level,
+      role,
+      in_room: present.has(u.id.toString()),
+      since: since?.toISOString() ?? null,
+    });
+    return {
+      co_host: coHost ? view(coHost, 'co_host') : null,
+      admins: rows.map((r) => view(r.user, 'admin', r.createdAt)),
+      admin_limit: STAFF_ADMIN_LIMIT,
+    };
+  }
+
   async blockedUsers(actorId: bigint, id: string) {
     const room = await this.findRoom(id);
     this.assertHostAuthority(room, actorId);
