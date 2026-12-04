@@ -199,9 +199,9 @@ describe('gifted and promo SVIP', () => {
 
 describe('daily coins', () => {
   it('spreads the monthly coins equally over the period', () => {
-    expect(dailyReward(1_080_000n, 30)).toBe(36_000n);
-    expect(dailyReward(300_000n, 30)).toBe(10_000n);
-    expect(dailyReward(100n, 0)).toBe(0n);
+    expect(dailyReward(300_000n)).toBe(300_000n);
+    expect(dailyReward(2_000_000n)).toBe(2_000_000n);
+    expect(dailyReward(0n)).toBe(0n);
   });
   it('IST day rolls at 18:30 UTC', () => {
     expect(svipDay(new Date('2026-11-20T18:29:00Z'))).toBe('2026-11-20');

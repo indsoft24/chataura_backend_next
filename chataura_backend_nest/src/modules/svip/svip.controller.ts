@@ -62,6 +62,10 @@ export class SvipController {
       frame?: boolean;
       entry_bar?: boolean;
       entry_bar_id?: number | string;
+      frame_id?: number | string;
+      bubble_level?: number;
+      room_card_level?: number;
+      mic_wave_level?: number;
     },
   ) {
     return this.svip.updateItems(user.id, body);

@@ -8,6 +8,7 @@ import { LedgerService } from '../wallet/ledger.service';
 import { grantMedal } from '../medal/medal.rules';
 import { ENTRY_BAR_ORDER, entryBarMedia } from '../gamification/entry-bar.rules';
 import { svipArtOf } from './svip-art';
+import { svipStyleLevel } from './svip-chrome';
 import {
   SvipSettings,
   readSvipSettings,
@@ -78,6 +79,17 @@ const RENEW_BATCH = 200;
 /** Each level's frame is the frames row with this slug. */
 export function svipFrameSlug(level: number) {
   return `svip${level}_frame`;
+}
+
+/** Frame slugs of SVIP 1..level: a member may wear any of them. */
+export function svipFrameSlugsUpTo(level: number) {
+  return Array.from({ length: Math.max(0, level) }, (_, i) => svipFrameSlug(i + 1));
+}
+
+/** SVIP level of an SVIP frame slug, or 0. */
+export function svipLevelOfFrameSlug(slug: string | null | undefined) {
+  const m = /^svip(\d+)_frame$/.exec(slug ?? '');
+  return m ? Number(m[1]) : 0;
 }
 
 export function svipError(code: string, message: string): never {
@@ -219,13 +231,13 @@ export class SvipService {
         monthly_reward: {
           month,
           day,
-          // Today's equal share of the monthly coins.
-          amount: Number(dailyReward(current?.monthlyReward ?? 0n, settings.periodDays)),
+          // The level's daily coins (admin sets a per-day amount).
+          amount: Number(dailyReward(current?.monthlyReward ?? 0n)),
           claimed: !!claim,
           can_claim:
             status === 'active' &&
             !claim &&
-            dailyReward(current?.monthlyReward ?? 0n, settings.periodDays) > 0n,
+            dailyReward(current?.monthlyReward ?? 0n) > 0n,
         },
       },
       levels: levels.map((l) => {
@@ -402,7 +414,7 @@ export class SvipService {
         where: { userId, referenceId: { in: [ref, this.monthlyRef(month)] } },
       });
       if (prior) svipError('ALREADY_CLAIMED', 'You already claimed today');
-      amount = dailyReward(levels.find((l) => l.level === m!.level)?.monthlyReward ?? 0n, settings.periodDays);
+      amount = dailyReward(levels.find((l) => l.level === m!.level)?.monthlyReward ?? 0n);
       if (amount <= 0n)
         svipError('NO_REWARD', 'No daily coins for this level');
       await this.ledger.creditCoins(
@@ -703,15 +715,16 @@ export class SvipService {
       }),
     ]);
     const level = effectiveLevel(m, new Date(), settings.graceDays);
-    const [frame, bars] = level
+    const [frames, bars] = level
       ? await Promise.all([
-          this.prisma.frame.findFirst({
-            where: { slug: svipFrameSlug(level), isActive: true },
-            select: { id: true },
+          this.prisma.frame.findMany({
+            where: { slug: { in: svipFrameSlugsUpTo(level) }, isActive: true },
+            select: { id: true, slug: true },
           }),
           this.svipBars(this.prisma, level),
         ])
-      : [null, []];
+      : [[], []];
+    const frame = frames.find((f) => f.slug === svipFrameSlug(level));
     const worn = bars.find((b) => b.id === user.selectedEntryBarId);
     // `entry_bar` (one switch) stays for app versions without the bar picker.
     const shown = worn ?? bars[0];
@@ -722,6 +735,14 @@ export class SvipService {
       bubble: level > 0 && !!m?.bubbleOn,
       room_card: level > 0 && !!m?.roomCardOn,
       mic_wave: level > 0 && !!m?.micWaveOn,
+      // Which level's design each shows (any level up to the member's own).
+      bubble_level: svipStyleLevel(level, m?.bubbleLevel),
+      room_card_level: svipStyleLevel(level, m?.roomCardLevel),
+      mic_wave_level: svipStyleLevel(level, m?.micWaveLevel),
+      // Every SVIP frame up to this level, own level first.
+      frames: frames
+        .map((f) => ({ id: Number(f.id), svip_level: svipLevelOfFrameSlug(f.slug), equipped: user.selectedFrameId === f.id }))
+        .sort((a, b) => b.svip_level - a.svip_level),
       frame: frame
         ? { id: Number(frame.id), equipped: user.selectedFrameId === frame.id }
         : null,
@@ -758,6 +779,12 @@ export class SvipService {
       entry_bar?: unknown;
       /** Wear this SVIP bar (the level offers several). */
       entry_bar_id?: unknown;
+      /** Wear this SVIP frame (own level or lower). */
+      frame_id?: unknown;
+      /** Show this level's design (1..own level). */
+      bubble_level?: unknown;
+      room_card_level?: unknown;
+      mic_wave_level?: unknown;
     },
   ) {
     const { settings } = await this.config();
@@ -767,19 +794,33 @@ export class SvipService {
       const m = await tx.userSvip.findUnique({ where: { userId } });
       const level = effectiveLevel(m, new Date(), settings.graceDays);
       if (!level) svipError('NOT_ACTIVE', 'SVIP is not active');
+      const styleLevel = (v: unknown) => {
+        if (v === undefined || v === null) return undefined;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > level) svipError('VALIDATION_ERROR', 'This design is not part of your SVIP level');
+        return n;
+      };
       await tx.userSvip.update({
         where: { userId },
         data: {
           bubbleOn: flag(body?.bubble),
           roomCardOn: flag(body?.room_card),
           micWaveOn: flag(body?.mic_wave),
+          bubbleLevel: styleLevel(body?.bubble_level),
+          roomCardLevel: styleLevel(body?.room_card_level),
+          micWaveLevel: styleLevel(body?.mic_wave_level),
         },
       });
-      const wearFrame = flag(body?.frame);
+      const frameId = body?.frame_id === undefined || body?.frame_id === null ? undefined : String(body.frame_id);
+      if (frameId !== undefined && !/^\d{1,18}$/.test(frameId)) svipError('VALIDATION_ERROR', 'Bad frame id');
+      const wearFrame = frameId !== undefined ? true : flag(body?.frame);
       if (wearFrame !== undefined) {
         const frame = await tx.frame.findFirst({
-          where: { slug: svipFrameSlug(level), isActive: true },
+          where: frameId !== undefined
+            ? { id: BigInt(frameId), slug: { in: svipFrameSlugsUpTo(level) }, isActive: true }
+            : { slug: svipFrameSlug(level), isActive: true },
         });
+        if (frameId !== undefined && !frame) svipError('FRAME_NOT_AVAILABLE', 'This frame is not part of your SVIP level');
         if (frame && wearFrame) {
           // The unlock row must follow the membership: a stale expiry makes the 10-minute frame
           // sweep swap this frame for the free one right after it is worn.
@@ -794,8 +835,9 @@ export class SvipService {
             data: { selectedFrameId: frame.id },
           });
         } else if (frame) {
+          // Off: take off whichever SVIP frame is worn.
           await tx.user.updateMany({
-            where: { id: userId, selectedFrameId: frame.id },
+            where: { id: userId, selectedFrame: { category: 'svip' } },
             data: { selectedFrameId: null },
           });
         }
@@ -847,37 +889,32 @@ export class SvipService {
     until: Date,
     equip: boolean,
   ) {
-    const [frame, bar, medal] = await Promise.all([
-      tx.frame.findFirst({
-        where: { slug: svipFrameSlug(level), isActive: true },
+    // A level owns its own frame and medal and every lower level's too (SVIP 3 may wear SVIP 1 / 2 items).
+    const [frames, bar, medals] = await Promise.all([
+      tx.frame.findMany({
+        where: { slug: { in: svipFrameSlugsUpTo(level) }, isActive: true },
       }),
       this.equipBarFor(tx, userId, level),
-      tx.medal.findFirst({ where: { svipLevel: level, isActive: true } }),
+      tx.medal.findMany({ where: { svipLevel: { gt: 0, lte: level }, isActive: true } }),
     ]);
-    // Other levels' SVIP medals end now (upgrade); this level's medal lasts the membership.
+    const frame = frames.find((f) => f.slug === svipFrameSlug(level));
+    const medal = medals.find((md) => md.svipLevel === level);
+    // SVIP medals above this level end now; the owned ones last the membership.
     await tx.userMedal.updateMany({
-      where: {
-        userId,
-        source: 'svip',
-        ...(medal ? { medalId: { not: medal.id } } : {}),
-      },
+      where: { userId, source: 'svip', medalId: { notIn: medals.map((md) => md.id) } },
       data: { expiresAt: new Date(), wornSlot: null },
     });
-    if (medal) await grantMedal(tx, userId, medal.id, until, 'svip', equip);
+    for (const md of medals) await grantMedal(tx, userId, md.id, until, 'svip', equip && md.id === medal?.id);
     await tx.userUnlockedFrame.updateMany({
-      where: {
-        userId,
-        unlockType: 'svip',
-        ...(frame ? { frameId: { not: frame.id } } : {}),
-      },
+      where: { userId, unlockType: 'svip', frameId: { notIn: frames.map((f) => f.id) } },
       data: { expiresAt: new Date() },
     });
-    if (frame) {
+    for (const f of frames) {
       await tx.userUnlockedFrame.upsert({
-        where: { userId_frameId: { userId, frameId: frame.id } },
+        where: { userId_frameId: { userId, frameId: f.id } },
         create: {
           userId,
-          frameId: frame.id,
+          frameId: f.id,
           coinsPaid: 0,
           expiresAt: until,
           unlockType: 'svip',

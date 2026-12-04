@@ -34,9 +34,9 @@ export function svipDay(at: Date): string {
   return new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/** One equal day of a level's monthly coins (the amount is spread over the SVIP period). */
-export function dailyReward(monthly: bigint, periodDays: number): bigint {
-  return periodDays > 0 ? monthly / BigInt(periodDays) : 0n;
+/** Coins an active member claims each day: the level's coin value as set in admin (a per-day amount, not split). */
+export function dailyReward(perDay: bigint): bigint {
+  return perDay > 0n ? perDay : 0n;
 }
 
 export function addDays(at: Date, days: number): Date {

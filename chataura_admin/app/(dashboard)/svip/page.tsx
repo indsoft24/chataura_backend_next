@@ -415,7 +415,7 @@ function LevelsTab({ token, flash, confirm }: { token: string; flash: Flash; con
               <th className="cp-th" title="Coins received to renew this level.">Renew (coins received)</th>
               <th className="cp-th" title="Coins. The maintenance fee is a % of this.">Fee base (coins)</th>
               <th className="cp-th" title="Coins a coin seller pays from their balance to give this level for one period. 0 = sellers cannot give it.">Seller price (coins)</th>
-              <th className="cp-th">Monthly coins</th>
+              <th className="cp-th">Daily coins</th>
               <th className="cp-th" title="How many times one dice roll can be re-rolled (within 10 s)">Dice re-rolls</th>
               <th className="cp-th" title="Extra Daily Treasure draws per day while a Gold Mine runs">Mine bonus draws</th>
               <th className="cp-th cp-num">Maintenance ({pct}%)</th>
@@ -439,7 +439,7 @@ function LevelsTab({ token, flash, confirm }: { token: string; flash: Flash; con
                   {num(i, 'renew_coins', r, 'Renew (coins received)')}
                   {num(i, 'purchase_price', r, 'Fee base (coins)')}
                   {num(i, 'seller_price', r, 'Seller price (coins)')}
-                  {num(i, 'monthly_reward', r, 'Monthly coins')}
+                  {num(i, 'monthly_reward', r, 'Daily coins')}
                   {num(i, 'dice_refreshes', r, 'Dice re-rolls', true)}
                   {num(i, 'gold_mine_bonus_draws', r, 'Mine bonus draws', true)}
                   <td className="cp-td cp-num" data-label="Maintenance">{fmt(Math.floor(((Number(r.purchase_price) || 0) * pct) / 100))}</td>

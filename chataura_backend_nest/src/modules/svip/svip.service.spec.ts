@@ -124,9 +124,14 @@ function makeWorld(opts: { wallet: bigint; enabled?: boolean }) {
     },
     frame: {
       findFirst: async ({ where }: any) =>
-        where.slug === FRAME.slug ? FRAME : null,
+        (where.slug === FRAME.slug || where.slug?.in?.includes(FRAME.slug)) &&
+        (where.id === undefined || where.id === FRAME.id)
+          ? FRAME
+          : null,
+      findMany: async ({ where }: any) =>
+        where.slug.in.includes(FRAME.slug) ? [FRAME] : [],
     },
-    medal: { findFirst: async () => null },
+    medal: { findFirst: async () => null, findMany: async () => [] },
     userMedal: { updateMany: async () => ({ count: 0 }) },
     entryBar: {
       findFirst: async ({ where }: any) =>
@@ -395,13 +400,13 @@ describe('SvipService renewals', () => {
 });
 
 describe('SvipService daily claim', () => {
-  it('pays one equal day (monthly / 30) once per day, active members only', async () => {
+  it('pays the level daily coins once per day, active members only', async () => {
     const w = makeWorld({ wallet: 0n });
     expect(await code(w.svc.claimMonthly(USER))).toBe('NOT_ACTIVE');
     await w.activate(1);
     const res = await w.svc.claimMonthly(USER);
-    expect(res.claimed_amount).toBe(10_000);
-    expect(w.wallet).toBe(10_000n);
+    expect(res.claimed_amount).toBe(300_000);
+    expect(w.wallet).toBe(300_000n);
     expect(await code(w.svc.claimMonthly(USER))).toBe('ALREADY_CLAIMED');
     expect(res.me.monthly_reward).toMatchObject({
       claimed: true,
@@ -479,6 +484,16 @@ describe('SvipService identity items', () => {
     expect(w.user.selectedFrameId).toBeNull();
     const back = await w.svc.updateItems(USER, { frame: true });
     expect(back.frame).toEqual({ id: 50, equipped: true });
+  });
+
+  it('My Items: frame by id and a design level up to the own level', async () => {
+    const w = makeWorld({ wallet: 7_000_000n });
+    await w.activate(1);
+    const res = await w.svc.updateItems(USER, { frame: false, frame_id: 50, bubble_level: 1 });
+    expect(w.user.selectedFrameId).toBe(50n);
+    expect(res).toMatchObject({ bubble_level: 1, frames: [{ id: 50, svip_level: 1, equipped: true }] });
+    expect(await code(w.svc.updateItems(USER, { frame_id: 51 }))).toBe('FRAME_NOT_AVAILABLE');
+    expect(await code(w.svc.updateItems(USER, { mic_wave_level: 2 }))).toBe('VALIDATION_ERROR');
   });
 
   it('My Items lists both SVIP 1 bars and wears the one picked', async () => {

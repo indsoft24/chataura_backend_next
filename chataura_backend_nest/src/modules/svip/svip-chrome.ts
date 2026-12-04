@@ -13,6 +13,9 @@ export type SvipChromeRow =
       bubbleOn: boolean;
       roomCardOn: boolean;
       micWaveOn: boolean;
+      bubbleLevel?: number | null;
+      roomCardLevel?: number | null;
+      micWaveLevel?: number | null;
       profileBgUrl?: string | null;
       profileBgUrls?: string[];
       vipId?: string | null;
@@ -48,6 +51,11 @@ export function svipProfileBgs(m: SvipChromeRow): string[] {
   return list.length ? list : m!.profileBgUrl ? [m!.profileBgUrl] : [];
 }
 
+/** Which level's design a member shows for one item: their pick (any level up to their own), else their own level. */
+export function svipStyleLevel(level: number, pick: number | null | undefined): number {
+  return pick != null && pick >= 1 && pick <= level ? pick : level;
+}
+
 export function svipClientFields(m: SvipChromeRow) {
   const level = svipLevelOf(m);
   const full = svipFullLevelOf(m) > 0;
@@ -59,6 +67,10 @@ export function svipClientFields(m: SvipChromeRow) {
           bubble: m!.bubbleOn,
           room_card: full && m!.roomCardOn,
           mic_wave: full && m!.micWaveOn,
+          // The level whose design each item shows (SVIP 3 may show SVIP 1 / 2 looks). Old apps ignore these and use `level`.
+          bubble_level: svipStyleLevel(level, m!.bubbleLevel),
+          room_card_level: svipStyleLevel(level, m!.roomCardLevel),
+          mic_wave_level: svipStyleLevel(level, m!.micWaveLevel),
           // The level's animated profile background (video lives on GCS, URL in the app); off in grace like the other extra perks.
           profile_video: full,
           // SVIP 3: the member's own ID (the app draws it colourful) and animated profile picture (profile page + room seat).

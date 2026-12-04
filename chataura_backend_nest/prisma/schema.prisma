@@ -1809,6 +1809,10 @@ model UserSvip {
   bubbleOn            Boolean   @default(true) @map("bubble_on")
   roomCardOn          Boolean   @default(true) @map("room_card_on")
   micWaveOn           Boolean   @default(true) @map("mic_wave_on")
+  /// Which level's design to show for each of the three (any level up to the member's own). Null = own level.
+  bubbleLevel         Int?      @map("bubble_level")
+  roomCardLevel       Int?      @map("room_card_level")
+  micWaveLevel        Int?      @map("mic_wave_level")
   /// Custom profile background (SVIP privilege); shown only while SVIP is active.
   profileBgUrl        String?   @map("profile_bg_url") @db.Text
   /// Profile background slides (max 5, first = profile_bg_url). Only the server adds to it, from its own upload endpoint.
