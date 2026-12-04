@@ -188,6 +188,11 @@ export class RoomController {
     return this.rooms.isBlocked(user.id, id);
   }
 
+  @Get('rooms/:id/staff')
+  staff(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.rooms.staffList(user.id, id);
+  }
+
   @Get('rooms/:id/blocked-users')
   blockedUsers(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.rooms.blockedUsers(user.id, id);
