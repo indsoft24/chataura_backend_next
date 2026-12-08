@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TokenService } from '../../modules/auth/token.service';
 import { AuthUser } from '../decorators/current-user.decorator';
 import { tokenAllowed } from '../../modules/auth/session.rules';
+import { DEVICE_BANNED_SESSION } from '../../modules/auth/device-ban.rules';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -60,6 +61,12 @@ export class JwtAuthGuard implements CanActivate {
     }
     if (!tokenAllowed(payload.sid, user.currentSessionId, user.role)) {
       if (isPublic) return true;
+      if (user.currentSessionId === DEVICE_BANNED_SESSION) {
+        throw new ForbiddenException({
+          success: false,
+          error: { code: 'ACCOUNT_SUSPENDED', message: 'This device has been banned.' },
+        });
+      }
       throw new UnauthorizedException({
         success: false,
         error: { code: 'SESSION_REPLACED', message: 'Your account was logged in on another device.' },

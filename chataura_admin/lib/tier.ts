@@ -66,6 +66,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/rooms': 'manager',
   '/svip-review': 'manager',
   '/banned-devices': 'superadmin',
+  '/test-phones': 'superadmin',
 };
 
 /** True when the actor's tier is at least `min`. */

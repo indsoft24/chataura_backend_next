@@ -17,6 +17,7 @@ import { UserService } from '../user/user.service';
 import { OtpService } from './otp.service';
 import { Panel2faService } from './panel-2fa.service';
 import { REFERRAL_REJECTIONS } from '../user/referral.rules';
+import { DEVICE_BANNED_SESSION, canonicalEmail, phoneIds } from './device-ban.rules';
 
 type ReferralOutcome =
   | { status: 'none' }
@@ -26,6 +27,7 @@ import { TokenService } from './token.service';
 import { isTimeoutError } from '../../common/resilience/with-timeout';
 import { breakers } from '../../common/resilience/breakers';
 import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit-breaker';
+import { TestDevicesService } from '../user/test-devices.service';
 import {
   ChangePasswordRequestDto,
   ChangePasswordVerifyDto,
@@ -55,9 +57,10 @@ export class AuthService {
     private readonly online: OnlinePresenceService,
     private readonly users: UserService,
     private readonly redis: RedisService,
+    private readonly testDevices: TestDevicesService,
   ) {}
 
-  async register(dto: RegisterDto, deviceId: string | null = null, ip: string | null = null) {
+  async register(dto: RegisterDto, deviceId: string | null = null, ip: string | null = null, drmId: string | null = null) {
     const email = dto.email.toLowerCase();
     if (isDisposableEmail(email)) {
       throw new BadRequestException({
@@ -85,8 +88,9 @@ export class AuthService {
       dto.referral_code ?? dto.invite_code,
     );
 
-    await this.assertDeviceNotBanned(deviceId);
-    await this.assertDeviceCanCreateAccount(deviceId);
+    await this.assertDeviceNotBanned(deviceId, drmId);
+    await this.assertEmailNotBanned(email);
+    await this.assertDeviceCanCreateAccount(deviceId, drmId);
     await this.assertIpSignupCap(ip);
 
     const displayName = dto.display_name ?? dto.name ?? email.split('@')[0];
@@ -110,7 +114,7 @@ export class AuthService {
       },
     }));
 
-    await this.recordDevice(user.id, deviceId);
+    await this.recordDevice(user.id, deviceId, drmId);
     let referral = this.noReferral(dto.referral_code ?? dto.invite_code, invitedBy);
     if (invitedBy) {
       referral = await this.grantReferralCoins(user.id, invitedBy);
@@ -126,6 +130,7 @@ export class AuthService {
     deviceId: string | null = null,
     panel = false,
     trustToken: string | null = null,
+    drmId: string | null = null,
   ) {
     const panelEmail = panel ? (dto.email ?? '').toLowerCase() : '';
     if (panel) await this.p2fa.guardPassword(panelEmail);
@@ -170,13 +175,13 @@ export class AuthService {
       }
       return this.panelPayload(user);
     }
-    await this.assertDeviceNotBanned(deviceId, user);
-    await this.assertDeviceAllowsLogin(user, deviceId);
-    await this.recordDevice(user.id, deviceId);
+    await this.assertDeviceNotBanned(deviceId, drmId, user);
+    await this.assertDeviceAllowsLogin(user, deviceId, drmId);
+    await this.recordDevice(user.id, deviceId, drmId);
     return this.authPayload(user);
   }
 
-  async google(dto: GoogleLoginDto, deviceId: string | null = null, ip: string | null = null) {
+  async google(dto: GoogleLoginDto, deviceId: string | null = null, ip: string | null = null, drmId: string | null = null) {
     const payload = await this.verifyGoogleIdToken(dto.id_token);
     if (!payload?.email) {
       throw new UnauthorizedException({
@@ -195,8 +200,9 @@ export class AuthService {
 
     if (!user) {
       isNew = true;
-      await this.assertDeviceNotBanned(deviceId);
-      await this.assertDeviceCanCreateAccount(deviceId);
+      await this.assertDeviceNotBanned(deviceId, drmId);
+      await this.assertEmailNotBanned(email);
+      await this.assertDeviceCanCreateAccount(deviceId, drmId);
       await this.assertIpSignupCap(ip);
       const name = String(payload.name ?? email);
       const passwordHash = await bcrypt.hash(
@@ -232,7 +238,7 @@ export class AuthService {
         },
       }));
 
-      await this.recordDevice(user.id, deviceId);
+      await this.recordDevice(user.id, deviceId, drmId);
       referral = this.noReferral(dto.referral_code ?? dto.invite_code, invitedBy);
       if (invitedBy) {
         referral = await this.grantReferralCoins(user.id, invitedBy);
@@ -243,8 +249,8 @@ export class AuthService {
       }
     } else {
       this.assertAccountActive(user);
-      await this.assertDeviceNotBanned(deviceId, user);
-    await this.assertDeviceAllowsLogin(user, deviceId);
+      await this.assertDeviceNotBanned(deviceId, drmId, user);
+      await this.assertDeviceAllowsLogin(user, deviceId, drmId);
       if (!user.emailVerifiedAt) {
         const verified =
           payload.email_verified === undefined
@@ -263,11 +269,11 @@ export class AuthService {
     }
 
     void isNew;
-    await this.recordDevice(user.id, deviceId);
+    await this.recordDevice(user.id, deviceId, drmId);
     return referral ? { ...(await this.authPayload(user)), referral } : this.authPayload(user);
   }
 
-  async refresh(dto: RefreshTokenDto) {
+  async refresh(dto: RefreshTokenDto, deviceId: string | null = null, drmId: string | null = null) {
     const found = await this.tokens.verifyRefreshToken(dto.refresh_token);
     if (!found) {
       throw new UnauthorizedException({
@@ -280,6 +286,12 @@ export class AuthService {
     }
     const { user } = found;
     this.assertAccountActive(user);
+    if (user.currentSessionId === DEVICE_BANNED_SESSION) throw this.deviceBanned();
+    // A phone banned while this account was signed in on it cannot get new tokens.
+    if (user.role !== 'admin' && (await this.isDeviceBanned(deviceId, drmId))) {
+      await this.tokens.revokeRefreshToken(dto.refresh_token);
+      throw this.deviceBanned();
+    }
 
     let sessionId = found.sessionId;
     if (sessionId == null && user.currentSessionId == null) {
@@ -539,20 +551,39 @@ export class AuthService {
     }
   }
 
+  /** Either of the phone's ids (Android ID, MediaDrm id) is on the ban list. */
+  private async isDeviceBanned(deviceId: string | null, drmId: string | null): Promise<boolean> {
+    const ids = phoneIds(deviceId, drmId);
+    if (ids.length === 0) return false;
+    return (await this.prisma.bannedDevice.count({ where: { deviceId: { in: ids } } })) > 0;
+  }
+
+  private deviceBanned() {
+    return new ForbiddenException({
+      success: false,
+      error: { code: 'ACCOUNT_SUSPENDED', message: 'This device has been banned.' },
+    });
+  }
+
   /** A banned phone cannot sign up or log in. Admin accounts are exempt so staff can never be locked out. */
-  private async assertDeviceNotBanned(deviceId: string | null, user?: User) {
-    if (!deviceId || user?.role === 'admin') return;
-    const banned = await this.prisma.bannedDevice.findUnique({ where: { deviceId } });
-    if (banned) {
+  private async assertDeviceNotBanned(deviceId: string | null, drmId: string | null, user?: User) {
+    if (user?.role === 'admin') return;
+    if (await this.isDeviceBanned(deviceId, drmId)) throw this.deviceBanned();
+  }
+
+  /** A banned person's email (any Gmail dot / + variant of it) cannot open a new account. */
+  private async assertEmailNotBanned(email: string) {
+    const hit = await this.prisma.bannedEmail.findUnique({ where: { email: canonicalEmail(email) } });
+    if (hit) {
       throw new ForbiddenException({
         success: false,
-        error: { code: 'ACCOUNT_SUSPENDED', message: 'This device has been banned.' },
+        error: { code: 'ACCOUNT_SUSPENDED', message: 'This account has been banned.' },
       });
     }
   }
 
   /** Normal accounts made on this phone so far; staff accounts never count. */
-  private async assertDeviceCanCreateAccount(deviceId: string | null) {
+  private async assertDeviceCanCreateAccount(deviceId: string | null, drmId: string | null = null) {
     // Apps older than 1.6.0 send no device id; letting them sign up skipped the cap and the bonus check.
     if (!deviceId) {
       throw new ForbiddenException({
@@ -560,10 +591,15 @@ export class AuthService {
         error: { code: 'APP_UPDATE_REQUIRED', message: 'Please update Chat Aura from the Play Store to create a new account.' },
       });
     }
+    if (await this.testDevices.isTestPhone(deviceId, drmId)) return; // team test phone (admin list)
     const max = await this.maxAccountsPerDevice();
-    const existing = await this.prisma.authDevice.count({
-      where: { deviceId, user: { role: 'user' } },
+    // Same phone seen under either id: a cloned app or re-signed APK gets a new Android ID but keeps the MediaDrm id.
+    const rows = await this.prisma.authDevice.findMany({
+      where: { OR: [{ deviceId }, ...(drmId ? [{ drmId }] : [])], user: { role: 'user' } },
+      select: { userId: true },
+      distinct: ['userId'],
     });
+    const existing = rows.length;
     if (!canCreateAccount(existing, max)) {
       throw new ForbiddenException({
         success: false,
@@ -576,7 +612,7 @@ export class AuthService {
   }
 
   /** A phone already used by `max` other normal accounts cannot open a further one. */
-  private async assertDeviceAllowsLogin(user: User, deviceId: string | null) {
+  private async assertDeviceAllowsLogin(user: User, deviceId: string | null, drmId: string | null = null) {
     if (user.role !== 'user') return; // staff are never capped
     // No device id = no way to enforce the per-phone cap or ban list, so the account cannot be used.
     if (!deviceId) {
@@ -585,6 +621,7 @@ export class AuthService {
         error: { code: 'APP_UPDATE_REQUIRED', message: 'Please update Chat Aura from the Play Store to log in.' },
       });
     }
+    if (await this.testDevices.isTestPhone(deviceId, drmId)) return; // team test phone (admin list)
     const max = await this.maxAccountsPerDevice();
     const first = await this.prisma.authDevice.findMany({
       where: { deviceId, user: { role: 'user' } },
@@ -608,12 +645,12 @@ export class AuthService {
     return readMaxAccountsPerDevice(settings?.extraSettings as Record<string, unknown> | null);
   }
 
-  private async recordDevice(userId: bigint, deviceId: string | null) {
+  private async recordDevice(userId: bigint, deviceId: string | null, drmId: string | null = null) {
     if (!deviceId) return;
     await this.prisma.authDevice.upsert({
       where: { deviceId_userId: { deviceId, userId } },
-      create: { deviceId, userId },
-      update: { lastSeenAt: new Date() },
+      create: { deviceId, userId, drmId },
+      update: { lastSeenAt: new Date(), ...(drmId ? { drmId } : {}) },
     });
   }
 
@@ -750,7 +787,7 @@ export class AuthService {
   /** A code was typed but matched nobody (or none was given). */
   private noReferral(rawCode: string | null | undefined, invitedBy: bigint | null): ReferralOutcome {
     return String(rawCode ?? '').trim() && !invitedBy
-      ? { status: 'rejected', reason: 'invalid_code', message: 'This invite code was not found' }
+      ? { status: 'rejected', reason: 'invalid_code', message: 'This invite code was not found. Please check it and try again.' }
       : { status: 'none' };
   }
 
