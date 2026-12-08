@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomInt } from 'crypto';
 import * as nodemailer from 'nodemailer';
-import { breakers } from '../../common/resilience/breakers';
+import { breakers, isSmtpFailure } from '../../common/resilience/breakers';
 import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit-breaker';
 import { RedisService } from '../../common/redis/redis.service';
 
@@ -102,10 +102,19 @@ export class OtpService {
     );
   }
 
-  /** SMTP through the shared breaker: while it is open the caller gets 503 SERVICE_BUSY at once. */
+  /**
+   * SMTP through the shared breaker: while it is open the caller gets 503 SERVICE_BUSY at once.
+   * A mail-server failure (timeout, 4xx/5xx not about the address) is tried once more right away.
+   */
   private async viaBreaker<T>(send: () => Promise<T>): Promise<T> {
     try {
-      return await breakers.smtp.exec(send);
+      try {
+        return await breakers.smtp.exec(send);
+      } catch (e) {
+        if (isCircuitOpenError(e) || !isSmtpFailure(e)) throw e;
+        this.logger.warn(`SMTP send failed, trying once more: ${String((e as Error)?.message ?? e)}`);
+        return await breakers.smtp.exec(send);
+      }
     } catch (e) {
       if (isCircuitOpenError(e)) throw serviceBusy();
       throw e;

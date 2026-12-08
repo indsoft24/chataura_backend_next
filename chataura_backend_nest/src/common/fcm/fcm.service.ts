@@ -1,13 +1,15 @@
 import { readFileSync } from 'fs';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Cron } from '@nestjs/schedule';
 import { App, initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { withTimeout } from '../resilience/with-timeout';
 import { breakers } from '../resilience/breakers';
-import { isCircuitOpenError } from '../resilience/circuit-breaker';
+import { RedisService } from '../redis/redis.service';
+import { FcmMessage, FcmRetryQueue, isRetryableFcmError, isStaleTokenError } from './fcm-retry-queue';
 
 const FCM_SEND_TIMEOUT_MS = 10_000;
 
@@ -16,11 +18,66 @@ export class FcmService implements OnModuleInit {
   private readonly logger = new Logger(FcmService.name);
   private app: App | null = null;
   private isConfigured = false;
+  private readonly retryQueue: FcmRetryQueue;
 
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
-  ) {}
+    private readonly redis: RedisService,
+  ) {
+    this.retryQueue = new FcmRetryQueue({
+      redis: () => this.redis.getClient(),
+      send: (token, payload) => this.sendRaw(token, payload),
+      dropToken: (token) => this.dropToken(token),
+      breakerOpen: () => breakers.fcm.isOpen,
+    });
+  }
+
+  /** Every minute: retry queued pushes that are due (none while the FCM breaker is open). */
+  @Cron('* * * * *')
+  async retryFailedPushes(): Promise<void> {
+    if (!this.isConfigured || !this.app) return;
+    await this.retryQueue.processDue();
+  }
+
+  /** One FCM send through the shared breaker and a 10 s timeout. Throws the FCM error. */
+  private sendRaw(token: string, payload: FcmMessage): Promise<string> {
+    if (!this.app) return Promise.reject(new Error('Firebase not configured'));
+    const messaging = getMessaging(this.app);
+    return breakers.fcm.exec(() =>
+      withTimeout(() => messaging.send({ ...(payload as object), token } as any), FCM_SEND_TIMEOUT_MS, 'FCM send'),
+    );
+  }
+
+  /** Dead token: remove it from every device row and user row that holds it. */
+  private async dropToken(token: string): Promise<void> {
+    this.logger.debug(`Cleaning up stale FCM token: ${token.slice(0, 10)}...`);
+    await this.prisma.userDevice.deleteMany({ where: { fcmToken: token } }).catch(() => {});
+    await this.prisma.user.updateMany({ where: { fcmToken: token }, data: { fcmToken: null } }).catch(() => {});
+  }
+
+  /**
+   * Send one message to each token. Dead token -> removed; breaker open / timeout / FCM server error ->
+   * queued in `fcm:retry`; anything else -> logged. Never throws.
+   */
+  private async sendToTokens(tokens: Iterable<string>, payload: FcmMessage, label: string): Promise<void> {
+    for (const token of tokens) {
+      try {
+        await this.sendRaw(token, payload);
+      } catch (err) {
+        if (isStaleTokenError(err)) {
+          await this.dropToken(token);
+        } else if (isRetryableFcmError(err)) {
+          const queued = await this.retryQueue.enqueue(token, payload);
+          this.logger.warn(
+            `FCM send failed (${String((err as { message?: string })?.message ?? err)}): ${label} ${queued ? 'queued for retry' : 'dropped'}`,
+          );
+        } else {
+          this.logger.warn(`FCM message dispatch error (${label}): ${String((err as { message?: string })?.message ?? err)}`);
+        }
+      }
+    }
+  }
 
   onModuleInit() {
     this.initFirebase();
@@ -158,30 +215,15 @@ export class FcmService implements OnModuleInit {
         this.logger.debug(`[MOCK FCM] ${params.userId}: ${params.title} — ${params.body}`);
         return;
       }
-      const messaging = getMessaging(this.app);
-      for (const token of tokens) {
-        try {
-          await breakers.fcm.exec(() =>
-            withTimeout(
-              () =>
-                messaging.send({
-                  token,
-                  data: params.data ?? {},
-                  notification: { title: params.title, body: params.body },
-                  android: { priority: 'high', notification: { sound: 'default' } },
-                }),
-              FCM_SEND_TIMEOUT_MS,
-              'FCM send',
-            ),
-          );
-        } catch (err) {
-          if (isCircuitOpenError(err)) {
-            this.logger.warn(`FCM circuit open: push to user ${params.userId} skipped (${params.title})`);
-            break;
-          }
-          this.logger.debug(`sendUserNotification failed: ${String((err as { message?: string })?.message ?? err)}`);
-        }
-      }
+      await this.sendToTokens(
+        tokens,
+        {
+          data: params.data ?? {},
+          notification: { title: params.title, body: params.body },
+          android: { priority: 'high', notification: { sound: 'default' } },
+        },
+        `push to user ${params.userId} (${params.title})`,
+      );
     } catch (e) {
       this.logger.warn(`sendUserNotification(${params.userId}) failed: ${String(e)}`);
     }
@@ -249,61 +291,24 @@ export class FcmService implements OnModuleInit {
         return;
       }
 
-      const messaging = getMessaging(this.app);
-      const targetTokens = Array.from(tokens);
-      for (const token of targetTokens) {
-        try {
-          await breakers.fcm.exec(() => withTimeout(
-            () =>
-              messaging.send({
-                token,
-                data: dataPayload,
-                notification: {
-                  title: params.senderName || 'ChatAura',
-                  body: bodyText,
-                },
-                android: {
-                  priority: 'high',
-                  notification: {
-                    clickAction: 'FLUTTER_NOTIFICATION_CLICK',
-                    sound: 'default',
-                  },
-                },
-              }),
-            FCM_SEND_TIMEOUT_MS,
-            'FCM send',
-          ));
-        } catch (err: any) {
-          if (isCircuitOpenError(err)) {
-            this.logger.warn(`FCM circuit open: chat push to user ${params.recipientUserId} skipped`);
-            break;
-          }
-          const errorCode = err?.code || '';
-          if (
-            errorCode === 'messaging/invalid-registration-token' ||
-            errorCode === 'messaging/registration-token-not-registered'
-          ) {
-            this.logger.debug(
-              `Cleaning up stale FCM token: ${token.slice(0, 10)}...`,
-            );
-            await this.prisma.userDevice
-              .deleteMany({ where: { fcmToken: token } })
-              .catch(() => {});
-            if (user?.fcmToken === token) {
-              await this.prisma.user
-                .update({
-                  where: { id: params.recipientUserId },
-                  data: { fcmToken: null },
-                })
-                .catch(() => {});
-            }
-          } else {
-            this.logger.warn(
-              `FCM message dispatch error: ${String(err?.message || err)}`,
-            );
-          }
-        }
-      }
+      await this.sendToTokens(
+        tokens,
+        {
+          data: dataPayload,
+          notification: {
+            title: params.senderName || 'ChatAura',
+            body: bodyText,
+          },
+          android: {
+            priority: 'high',
+            notification: {
+              clickAction: 'FLUTTER_NOTIFICATION_CLICK',
+              sound: 'default',
+            },
+          },
+        },
+        `chat push to user ${params.recipientUserId}`,
+      );
     } catch (outerErr) {
       // Must NEVER throw or disrupt the chat message sending flow
       this.logger.warn(`FCM service outer failure: ${String(outerErr)}`);

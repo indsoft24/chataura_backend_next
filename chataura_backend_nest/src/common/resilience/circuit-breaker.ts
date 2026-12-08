@@ -81,6 +81,12 @@ export class CircuitBreaker {
     return this._state;
   }
 
+  /** True while calls would fail at once (open and still cooling down, or a probe is running). */
+  get isOpen(): boolean {
+    if (this._state === 'open') return this.now() - this.openedAt < this.cooldownMs;
+    return this._state === 'half_open' && this.probeInFlight;
+  }
+
   async exec<T>(fn: () => Promise<T>): Promise<T> {
     let probe = false;
     if (this._state === 'open') {
