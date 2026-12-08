@@ -30,6 +30,7 @@ import {
   LUCKY_REBATE_DEFAULT_MAX_PCT,
   LUCKY_REBATE_DEFAULT_MIN_PCT,
 } from '../wallet/ledger.service';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 function blankToNull(value: string | null | undefined): string | null {
   if (value == null) return null;
@@ -1187,6 +1188,7 @@ export class AdminCatalogService {
       create: { id: 1, ...(data as Prisma.AdminSettingCreateInput) },
       update: data,
     });
+    clearAdminSettingsCache();
     return this.settings();
   }
 

@@ -12,6 +12,7 @@ import {
   placeOfSupplyLabel,
   resolveIndianState,
 } from '../../common/gst/indian-states';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 type Query = Record<string, string | undefined>;
 
@@ -205,6 +206,7 @@ export class AdminRechargeService {
       create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
       update: { extraSettings: extra as Prisma.InputJsonValue },
     });
+    clearAdminSettingsCache();
     return { config: await this.gstConfig() };
   }
 

@@ -24,6 +24,7 @@ import {
   splitPayout,
   winnerSide,
 } from './battle.rules';
+import { cachedAdminSettings, clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -55,11 +56,14 @@ export class BattleService {
     private readonly ledger: LedgerService,
   ) {}
 
-  async settings(): Promise<BattleSettings> {
-    const row = await this.prisma.adminSetting.findUnique({
-      where: { id: 1 },
-      select: { extraSettings: true },
-    });
+  /** cached = the room's state poll only; start / payout / admin edit read the table fresh. */
+  async settings(cached = false): Promise<BattleSettings> {
+    const row = cached
+      ? await cachedAdminSettings(this.prisma)
+      : await this.prisma.adminSetting.findUnique({
+          where: { id: 1 },
+          select: { extraSettings: true },
+        });
     return readBattleSettings(row?.extraSettings as Record<string, unknown> | null);
   }
 
@@ -84,6 +88,7 @@ export class BattleService {
       create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
       update: { extraSettings: extra as Prisma.InputJsonValue },
     });
+    clearAdminSettingsCache();
     this.logger.log(`Battle settings changed by admin ${actorId}: ${JSON.stringify(battleSettingsForApi(s))}`);
     return battleSettingsForApi(s);
   }
@@ -91,7 +96,7 @@ export class BattleService {
   async state(roomRef: string) {
     const roomId = await this.roomId(roomRef);
     const [settings, found] = await Promise.all([
-      this.settings(),
+      this.settings(true),
       this.prisma.roomBattle.findFirst({ where: { roomId, status: 'live' } }),
     ]);
     let live = found;

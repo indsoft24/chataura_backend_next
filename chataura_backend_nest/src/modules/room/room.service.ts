@@ -44,6 +44,7 @@ import { pickCpSeat } from './cp-seat-placement';
 import { EntryBarRow, entryBarJoinCommand, wornEntryBarFields } from '../gamification/entry-bar.rules';
 import { RealtimeService } from '../../common/fcm/realtime.service';
 import { canBlockTarget, resolveActingHost } from './room-authority';
+import { cachedAdminSettings } from '../../common/cache/admin-settings-cache';
 
 const KICK_SECONDS = 600;
 /** Max party-room staff admins (host + up to 5 admins + 1 co-host). */
@@ -2922,10 +2923,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
 
   private async isGlobalVideoEnabled(): Promise<boolean> {
     try {
-      const setting = await this.prisma.adminSetting.findUnique({
-        where: { id: 1 },
-        select: { extraSettings: true },
-      });
+      const setting = await cachedAdminSettings(this.prisma);
       const extra = (setting?.extraSettings as Record<string, unknown>) ?? {};
       return extra.room_video_enabled !== false;
     } catch {

@@ -19,6 +19,7 @@ import {
   mchairEvent,
   resolvePausedSeat,
 } from './musical-chair.rules';
+import { cachedAdminSettings, clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 type Db = Prisma.TransactionClient | PrismaService;
 type Session = Prisma.MusicalChairSessionGetPayload<object>;
@@ -44,11 +45,14 @@ export class MusicalChairService {
     private readonly realtime: RealtimeService,
   ) {}
 
-  async enabled(): Promise<boolean> {
-    const row = await this.prisma.adminSetting.findUnique({
-      where: { id: 1 },
-      select: { extraSettings: true },
-    });
+  /** cached = the room's state poll only; start reads the table fresh. */
+  async enabled(cached = false): Promise<boolean> {
+    const row = cached
+      ? await cachedAdminSettings(this.prisma)
+      : await this.prisma.adminSetting.findUnique({
+          where: { id: 1 },
+          select: { extraSettings: true },
+        });
     const v = (row?.extraSettings as Record<string, unknown> | null)?.[MCHAIR_ENABLED_KEY];
     return v === true || v === 'true' || v === 1 || v === '1';
   }
@@ -64,6 +68,7 @@ export class MusicalChairService {
       create: { id: 1, extraSettings: extra },
       update: { extraSettings: extra },
     });
+    clearAdminSettingsCache();
     this.logger.log(`Musical Chair ${on ? 'enabled' : 'disabled'} by admin ${actorId}`);
     return { enabled: on };
   }
@@ -71,7 +76,7 @@ export class MusicalChairService {
   async state(roomRef: string) {
     const roomId = await this.roomId(roomRef);
     const [enabled, s] = await Promise.all([
-      this.enabled(),
+      this.enabled(true),
       this.prisma.musicalChairSession.findFirst({ where: { roomId, endedAt: null } }),
     ]);
     return { enabled, session: s ? mchairEvent(s, s.status) : null };

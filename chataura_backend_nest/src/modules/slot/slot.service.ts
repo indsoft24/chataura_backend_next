@@ -16,6 +16,7 @@ import {
   slotSettingsForApi,
   validBetLevels,
 } from './slot.rules';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Spins closer than this are refused (the reel animation takes longer anyway). */
@@ -62,6 +63,7 @@ export class SlotService {
       create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
       update: { extraSettings: extra as Prisma.InputJsonValue },
     });
+    clearAdminSettingsCache();
     this.logger.log(`Slot settings changed by admin ${actorId}: ${JSON.stringify(slotSettingsForApi(s))}`);
     return slotSettingsForApi(s);
   }

@@ -9,6 +9,7 @@ import {
 } from './room-reward.config';
 import { RewardLevel, levelTotal, nextLevel, validateLevelTable } from './room-reward.levels';
 import { RoomRewardService } from './room-reward.service';
+import { clearAdminSettingsCache } from '../../../common/cache/admin-settings-cache';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -228,6 +229,7 @@ export class RoomRewardAdminService {
       create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
       update: { extraSettings: extra as Prisma.InputJsonValue },
     });
+    clearAdminSettingsCache();
     this.rewards.invalidateConfig();
     this.logger.log(`Room reward settings updated by admin ${actorId}: ${JSON.stringify(clean)}`);
     return { settings: clean };

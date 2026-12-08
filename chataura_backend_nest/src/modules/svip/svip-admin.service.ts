@@ -8,6 +8,7 @@ import {
 } from './svip.config';
 import { validateLevelTable } from './svip.rules';
 import { SvipService } from './svip.service';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 type LevelInput = {
   level?: unknown;
@@ -179,6 +180,7 @@ export class SvipAdminService {
         create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
         update: { extraSettings: extra as Prisma.InputJsonValue },
       });
+      clearAdminSettingsCache();
     }
 
     this.svip.invalidateConfig();

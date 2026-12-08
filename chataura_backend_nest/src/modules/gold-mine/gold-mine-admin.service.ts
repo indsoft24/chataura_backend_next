@@ -14,6 +14,7 @@ import {
   prizeError,
 } from './gold-mine.rules';
 import { prizeImage } from './gold-mine.service';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 type PlanInput = {
   id?: unknown;
@@ -195,6 +196,7 @@ export class GoldMineAdminService {
         create: { id: 1, extraSettings: extra },
         update: { extraSettings: extra },
       });
+      clearAdminSettingsCache();
     }
     this.logger.log(`Gold Mine config updated by admin ${actorId}`);
     return this.get();

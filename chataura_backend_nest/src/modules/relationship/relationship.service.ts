@@ -30,10 +30,18 @@ import {
   isPeriodType,
   periodKey,
 } from './relationship-period';
-import { Prisma } from '@prisma/client';
+import { Prisma, RelationshipType } from '@prisma/client';
+import { TtlMemo } from '../../common/cache/ttl-memo';
+
+/** Broadcast banners may lag a new gift by this much; admin edits clear at once. */
+export const BROADCAST_TTL_MS = 10_000;
+const BROADCAST_CATALOG_TTL_MS = 60_000;
 
 @Injectable()
 export class RelationshipService {
+  private readonly broadcastMemo = new TtlMemo(500);
+  private readonly broadcastCatalogMemo = new TtlMemo(1);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly engine: RelationshipEngineService,
@@ -176,7 +184,13 @@ export class RelationshipService {
         error: { code: 'TYPE_NOT_FOUND', message: 'Relationship type not found' },
       });
     }
+    return this.board(type, opts);
+  }
 
+  private async board(
+    type: RelationshipType,
+    opts: { period?: string; scope?: string; room_id?: string; limit?: number },
+  ) {
     const period: PeriodType = isPeriodType(opts.period)
       ? opts.period
       : 'all_time';
@@ -338,6 +352,7 @@ export class RelationshipService {
         micExpDailyCap: body.mic_exp_daily_cap,
       },
     });
+    this.clearBroadcastCache();
     return this.mapType(row);
   }
 
@@ -375,6 +390,7 @@ export class RelationshipService {
         enabled: body.enabled ?? true,
       },
     });
+    this.clearBroadcastCache();
     return {
       id: row.id,
       gift_id: Number(row.giftId),
@@ -386,6 +402,7 @@ export class RelationshipService {
 
   async adminSyncGiftRules() {
     await this.engine.syncGiftRulesFromCategories();
+    this.clearBroadcastCache();
     const rules = await this.prisma.relationshipGiftRule.findMany({
       include: { relationshipType: true },
       orderBy: { giftId: 'asc' },
@@ -703,36 +720,50 @@ export class RelationshipService {
     };
   }
 
-  async broadcasts(opts: { roomId?: string; limit?: number }) {
+  /** Room / global couple banners. Same answer for everyone in the room, so it is shared for BROADCAST_TTL_MS. */
+  broadcasts(opts: { roomId?: string; limit?: number }) {
     const take = Math.min(Math.max(opts.limit ?? 6, 1), 12);
-    const types = await this.prisma.relationshipType.findMany({
-      where: { enabled: true },
-      orderBy: { sortOrder: 'asc' },
-    });
-    const items: Array<Record<string, unknown>> = [];
-    for (const type of types) {
-      const board = await this.leaderboard({
-        type: type.code,
-        period: 'daily',
-        scope: opts.roomId ? 'room' : 'global',
-        room_id: opts.roomId,
-        limit: 3,
-      });
-      const rule = await this.prisma.relationshipGiftRule.findFirst({
-        where: { relationshipTypeId: type.id, enabled: true },
-        orderBy: { pointValue: 'asc' },
-      });
-      for (const row of board.items) {
-        items.push({
-          ...row,
-          type_code: type.code,
-          gift_id: rule ? Number(rule.giftId) : null,
-          suggested_qty: 1,
+    return this.broadcastMemo.get(`${opts.roomId ?? ''}|${take}`, BROADCAST_TTL_MS, async () => {
+      const items: Array<Record<string, unknown>> = [];
+      for (const { type, giftId } of await this.broadcastCatalog()) {
+        const board = await this.board(type, {
+          period: 'daily',
+          scope: opts.roomId ? 'room' : 'global',
+          room_id: opts.roomId,
+          limit: 3,
         });
+        for (const row of board.items) {
+          items.push({ ...row, type_code: type.code, gift_id: giftId, suggested_qty: 1 });
+        }
       }
-    }
-    items.sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0));
-    return { items: items.slice(0, take) };
+      items.sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0));
+      return { items: items.slice(0, take) };
+    });
+  }
+
+  /** Enabled types with their cheapest enabled gift rule; changes only from the admin panel (cleared there). */
+  private broadcastCatalog() {
+    return this.broadcastCatalogMemo.get('all', BROADCAST_CATALOG_TTL_MS, async () => {
+      const types = await this.prisma.relationshipType.findMany({
+        where: { enabled: true },
+        orderBy: { sortOrder: 'asc' },
+      });
+      const rules = await Promise.all(
+        types.map((type) =>
+          this.prisma.relationshipGiftRule.findFirst({
+            where: { relationshipTypeId: type.id, enabled: true },
+            orderBy: { pointValue: 'asc' },
+          }),
+        ),
+      );
+      return types.map((type, i) => ({ type, giftId: rules[i] ? Number(rules[i]!.giftId) : null }));
+    });
+  }
+
+  /** After an admin edit of types / gift rules. */
+  private clearBroadcastCache() {
+    this.broadcastCatalogMemo.clear();
+    this.broadcastMemo.clear();
   }
 
   async micTick(roomId: string, seatedUserIds: Array<number | string>) {

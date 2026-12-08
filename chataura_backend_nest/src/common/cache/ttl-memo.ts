@@ -15,4 +15,9 @@ export class TtlMemo {
     });
     return p;
   }
+
+  /** Forget every key (e.g. after an admin save), so the next get loads fresh. */
+  clear() {
+    this.m.clear();
+  }
 }

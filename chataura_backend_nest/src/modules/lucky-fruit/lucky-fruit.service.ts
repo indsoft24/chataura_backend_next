@@ -26,6 +26,7 @@ import {
   validChestRewards,
   validWeights,
 } from './lucky-fruit.rules';
+import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Tx = Prisma.TransactionClient;
@@ -79,6 +80,7 @@ export class LuckyFruitService {
       create: { id: 1, extraSettings: extra as Prisma.InputJsonValue },
       update: { extraSettings: extra as Prisma.InputJsonValue },
     });
+    clearAdminSettingsCache();
     this.logger.log(`Lucky Fruit settings changed by admin ${actorId}: ${JSON.stringify(settingsForApi(s))}`);
     return this.adminView();
   }

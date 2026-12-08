@@ -11,3 +11,14 @@ describe('TtlMemo', () => {
     expect(await memo.get('b', 1000, load)).toBe(3);
   });
 });
+
+describe('TtlMemo.clear', () => {
+  it('forgets every key', async () => {
+    const memo = new TtlMemo();
+    let n = 0;
+    const load = async () => ++n;
+    await memo.get('a', 60_000, load);
+    memo.clear();
+    expect(await memo.get('a', 60_000, load)).toBe(2);
+  });
+});

@@ -9,6 +9,7 @@ import { GameHistoryService } from '../game-history/game-history.service';
 import { LedgerService, LockedUser } from '../wallet/ledger.service';
 import { resolveReferralMilestone, resolveReferralRewards } from './bonus-config.resolver';
 import { SPIN_MAX_COST, SPIN_MIN_COST, effectiveSpinCost, pickSpinPrize, prizesForCost } from './spin-prizes';
+import { cachedAdminSettings } from '../../common/cache/admin-settings-cache';
 
 function isUniqueViolation(error: unknown) {
   return (
@@ -147,11 +148,11 @@ export class BonusSpinService {
   }
 
   async bonusConfig() {
-    return this.bonusCfg();
+    return this.bonusCfg(true);
   }
 
   async bonusStatus(userId: bigint) {
-    const cfg = await this.bonusCfg();
+    const cfg = await this.bonusCfg(true);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
@@ -573,8 +574,10 @@ export class BonusSpinService {
     };
   }
 
-  private async bonusCfg() {
-    const settings = await this.settings();
+  /** cached = read-only screens (config / status); claims and spins read the table fresh. */
+  private async bonusCfg(cached = false) {
+    const settings =
+      (cached ? await cachedAdminSettings(this.prisma) : null) ?? (await this.settings());
     const cfgJson = (settings.bonusConfig ?? {}) as Record<string, unknown>;
     const extraJson = (settings.extraSettings ?? {}) as Record<string, unknown>;
 
