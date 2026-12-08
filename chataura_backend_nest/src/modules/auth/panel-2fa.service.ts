@@ -161,6 +161,7 @@ export class Panel2faService {
       this.logger.error(`Panel code mail failed: ${(err as Error).message}`);
       await c.del(`p2fa:c:${id}`);
       await c.del(`p2fa:u:${user.id}`);
+      if (err instanceof ServiceUnavailableException) throw err; // SMTP breaker open: SERVICE_BUSY
       throw new ServiceUnavailableException({ success: false, error: { code: 'EMAIL_FAILED', message: 'Could not send the code. Try again shortly.' } });
     }
     return to;

@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomInt } from 'crypto';
 import * as nodemailer from 'nodemailer';
+import { breakers } from '../../common/resilience/breakers';
+import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit-breaker';
 import { RedisService } from '../../common/redis/redis.service';
 
 @Injectable()
@@ -66,12 +68,14 @@ export class OtpService {
 
     const transporter = this.transporter(host);
 
-    await transporter.sendMail({
-      from: this.config.get('SMTP_FROM', 'noreply@chataura.local'),
-      to: Array.isArray(to) ? to.join(', ') : to,
-      subject: 'Your ChatAura verification code',
-      text: `Your verification code is ${otp}. It expires in 15 minutes.`,
-    });
+    await this.viaBreaker(() =>
+      transporter.sendMail({
+        from: this.config.get('SMTP_FROM', 'noreply@chataura.local'),
+        to: Array.isArray(to) ? to.join(', ') : to,
+        subject: 'Your ChatAura verification code',
+        text: `Your verification code is ${otp}. It expires in 15 minutes.`,
+      }),
+    );
     return { sent: true };
   }
 
@@ -86,14 +90,26 @@ export class OtpService {
       this.logger.warn(`SMTP unset — panel code for ${to.join(', ')}: ${code}`);
       return;
     }
-    await this.transporter(host).sendMail({
-      from: this.config.get('SMTP_FROM', 'noreply@chataura.local'),
-      to: to.join(', '),
-      subject: 'ChatAura admin sign-in code',
-      text:
-        `Sign-in code for ${who}: ${code}\n\nIt expires in ${minutes} minutes and works once.\n` +
-        'If this was not you, do not share the code and change the password.',
-    });
+    await this.viaBreaker(() =>
+      this.transporter(host).sendMail({
+        from: this.config.get('SMTP_FROM', 'noreply@chataura.local'),
+        to: to.join(', '),
+        subject: 'ChatAura admin sign-in code',
+        text:
+          `Sign-in code for ${who}: ${code}\n\nIt expires in ${minutes} minutes and works once.\n` +
+          'If this was not you, do not share the code and change the password.',
+      }),
+    );
+  }
+
+  /** SMTP through the shared breaker: while it is open the caller gets 503 SERVICE_BUSY at once. */
+  private async viaBreaker<T>(send: () => Promise<T>): Promise<T> {
+    try {
+      return await breakers.smtp.exec(send);
+    } catch (e) {
+      if (isCircuitOpenError(e)) throw serviceBusy();
+      throw e;
+    }
   }
 
   private transporter(host: string) {

@@ -6,6 +6,8 @@ import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
 import { PrismaService } from '../prisma/prisma.service';
 import { withTimeout } from '../resilience/with-timeout';
+import { breakers } from '../resilience/breakers';
+import { isCircuitOpenError } from '../resilience/circuit-breaker';
 
 const FCM_SEND_TIMEOUT_MS = 10_000;
 
@@ -158,19 +160,27 @@ export class FcmService implements OnModuleInit {
       }
       const messaging = getMessaging(this.app);
       for (const token of tokens) {
-        await withTimeout(
-          () =>
-            messaging.send({
-              token,
-              data: params.data ?? {},
-              notification: { title: params.title, body: params.body },
-              android: { priority: 'high', notification: { sound: 'default' } },
-            }),
-          FCM_SEND_TIMEOUT_MS,
-          'FCM send',
-        ).catch((err: { message?: string }) =>
-            this.logger.debug(`sendUserNotification failed: ${String(err?.message ?? err)}`),
+        try {
+          await breakers.fcm.exec(() =>
+            withTimeout(
+              () =>
+                messaging.send({
+                  token,
+                  data: params.data ?? {},
+                  notification: { title: params.title, body: params.body },
+                  android: { priority: 'high', notification: { sound: 'default' } },
+                }),
+              FCM_SEND_TIMEOUT_MS,
+              'FCM send',
+            ),
           );
+        } catch (err) {
+          if (isCircuitOpenError(err)) {
+            this.logger.warn(`FCM circuit open: push to user ${params.userId} skipped (${params.title})`);
+            break;
+          }
+          this.logger.debug(`sendUserNotification failed: ${String((err as { message?: string })?.message ?? err)}`);
+        }
       }
     } catch (e) {
       this.logger.warn(`sendUserNotification(${params.userId}) failed: ${String(e)}`);
@@ -243,7 +253,7 @@ export class FcmService implements OnModuleInit {
       const targetTokens = Array.from(tokens);
       for (const token of targetTokens) {
         try {
-          await withTimeout(
+          await breakers.fcm.exec(() => withTimeout(
             () =>
               messaging.send({
                 token,
@@ -262,8 +272,12 @@ export class FcmService implements OnModuleInit {
               }),
             FCM_SEND_TIMEOUT_MS,
             'FCM send',
-          );
+          ));
         } catch (err: any) {
+          if (isCircuitOpenError(err)) {
+            this.logger.warn(`FCM circuit open: chat push to user ${params.recipientUserId} skipped`);
+            break;
+          }
           const errorCode = err?.code || '';
           if (
             errorCode === 'messaging/invalid-registration-token' ||

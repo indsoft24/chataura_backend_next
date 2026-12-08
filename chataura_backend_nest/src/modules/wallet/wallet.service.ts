@@ -25,6 +25,8 @@ import { ensureExtraGiftCatalogs } from '../room/extra-gift-catalogs';
 import { RelationshipEngineService } from '../relationship/relationship-engine.service';
 import { LedgerService } from './ledger.service';
 import { withTimeout } from '../../common/resilience/with-timeout';
+import { breakers } from '../../common/resilience/breakers';
+import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit-breaker';
 
 /** Longest wait for one Razorpay API call. */
 export const RAZORPAY_TIMEOUT_MS = 10_000;
@@ -144,7 +146,7 @@ export class WalletService {
     if (this.razorpay) {
       try {
         const rz = this.razorpay;
-        const order = await withTimeout(
+        const order = await breakers.razorpay.exec(() => withTimeout(
           () =>
             rz.orders.create({
               amount: amountMinor,
@@ -158,9 +160,10 @@ export class WalletService {
             }),
           RAZORPAY_TIMEOUT_MS,
           'Razorpay orders.create',
-        );
+        ));
         orderId = String(order.id);
       } catch (e) {
+        if (isCircuitOpenError(e)) throw serviceBusy();
         this.logger.error(`Razorpay order failed: ${String(e)}`);
         throw new ServiceUnavailableException({
           success: false,
@@ -1139,10 +1142,12 @@ export class WalletService {
       totals.checked++;
       try {
         const rz = this.razorpay;
-        const payments = await withTimeout(
-          () => rz.orders.fetchPayments(order.razorpayOrderId!),
-          RAZORPAY_TIMEOUT_MS,
-          'Razorpay orders.fetchPayments',
+        const payments = await breakers.razorpay.exec(() =>
+          withTimeout(
+            () => rz.orders.fetchPayments(order.razorpayOrderId!),
+            RAZORPAY_TIMEOUT_MS,
+            'Razorpay orders.fetchPayments',
+          ),
         );
         const outcome = await this.applyGatewayPayments(order, ((payments as any)?.items ?? []) as RazorpayPayment[], {
           allowAutoCredit: true,
@@ -1151,6 +1156,12 @@ export class WalletService {
         else if (outcome === 'failed') totals.failed++;
         else if (outcome === 'review') totals.review++;
       } catch (err) {
+        if (isCircuitOpenError(err)) {
+          // Razorpay is down: stop this run, leave the rest for the next one.
+          totals.checked--;
+          this.logger.warn('Reconciliation paused: Razorpay circuit is open');
+          break;
+        }
         await this.prisma.coinPurchaseTransaction
           .update({ where: { id: order.id }, data: { gatewaySyncedAt: new Date() } })
           .catch(() => undefined);

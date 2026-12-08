@@ -24,6 +24,8 @@ type ReferralOutcome =
   | { status: 'rejected'; reason: string; message: string };
 import { TokenService } from './token.service';
 import { isTimeoutError } from '../../common/resilience/with-timeout';
+import { breakers } from '../../common/resilience/breakers';
+import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit-breaker';
 import {
   ChangePasswordRequestDto,
   ChangePasswordVerifyDto,
@@ -815,12 +817,17 @@ export class AuthService {
     try {
       const url = new URL('https://oauth2.googleapis.com/tokeninfo');
       url.searchParams.set('id_token', idToken);
-      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-      if (!res.ok) return null;
-      const payload = (await res.json()) as Record<string, unknown>;
-      if (payload.aud !== clientId) return null;
+      // 4xx (bad / expired token) is a normal answer; 5xx and network errors count against the breaker.
+      const payload = await breakers.google.exec(async () => {
+        const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (res.status >= 500) throw Object.assign(new Error(`Google tokeninfo ${res.status}`), { status: res.status });
+        if (!res.ok) return null;
+        return (await res.json()) as Record<string, unknown>;
+      });
+      if (!payload || payload.aud !== clientId) return null;
       return payload;
     } catch (e) {
+      if (isCircuitOpenError(e)) throw serviceBusy();
       if (isTimeoutError(e)) {
         throw new ServiceUnavailableException({
           success: false,
