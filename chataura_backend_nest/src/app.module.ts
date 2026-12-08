@@ -4,6 +4,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
+import { RedisService } from './common/redis/redis.service';
+import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 import { FcmModule } from './common/fcm/fcm.module';
 import { OnlinePresenceModule } from './common/presence/online-presence.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -41,13 +43,20 @@ import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: seconds(60),
-        limit: 120, // baseline global rate limit
-      },
-    ]),
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        throttlers: [
+          {
+            name: 'default',
+            ttl: seconds(60),
+            limit: 120, // baseline global rate limit
+          },
+        ],
+        // Counts live in Redis (shared by every API container, survive restarts); memory if Redis is down.
+        storage: new RedisThrottlerStorage(() => redis.getClient()),
+      }),
+    }),
     PrismaModule,
     RedisModule,
     FcmModule,
