@@ -2235,3 +2235,23 @@ model SvipMotionPhoto {
   @@index([status])
   @@map("svip_motion_photos")
 }
+
+/// Team test phones: the per-phone rules (accounts per phone, referral "first account on the phone")
+/// do not apply. Both ids must match; each row is HMAC-signed with a server secret, so a row written
+/// straight into the database (not through the superadmin panel) is ignored. Rows are never deleted.
+model TestDevice {
+  id         BigInt    @id @default(autoincrement())
+  deviceId   String    @map("device_id") @db.VarChar(128)
+  drmId      String    @map("drm_id") @db.VarChar(128)
+  label      String    @db.VarChar(80)
+  fromUserId BigInt?   @map("from_user_id")
+  addedBy    BigInt    @map("added_by")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  signature  String    @db.VarChar(64)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz(6)
+  removedBy  BigInt?   @map("removed_by")
+
+  @@index([deviceId])
+  @@map("test_devices")
+}

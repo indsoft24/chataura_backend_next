@@ -8,6 +8,8 @@
 import { PrismaService } from '../common/prisma/prisma.service';
 import { LedgerService } from '../modules/wallet/ledger.service';
 import { UserService } from '../modules/user/user.service';
+import { TestDevicesService } from '../modules/user/test-devices.service';
+import { ConfigService } from '@nestjs/config';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -17,7 +19,7 @@ async function main() {
 
   const prisma = new PrismaService();
   await prisma.$connect();
-  const users = new UserService(prisma, new LedgerService(prisma));
+  const users = new UserService(prisma, new TestDevicesService(prisma, new ConfigService()), new LedgerService(prisma));
   try {
     for (const id of ids) {
       const u = await prisma.user.findUnique({ where: { id }, select: { id: true, invitedBy: true } });

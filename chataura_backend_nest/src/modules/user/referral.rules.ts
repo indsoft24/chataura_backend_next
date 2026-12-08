@@ -10,11 +10,21 @@ export function referrerIsActive(u: { deletedAt: Date | null; accountStatus: str
   return !u.deletedAt && !u.isSuspended && u.accountStatus !== 'deleted' && u.accountStatus !== 'suspended';
 }
 
-export type ReferralCheck = 'ok' | 'device' | 'late' | 'referrer';
+export type ReferralCheck = 'ok' | 'device' | 'same_phone' | 'late' | 'referrer';
 
 /** What the app is told when an invite does not pay, so the user is never left guessing. */
 export const REFERRAL_REJECTIONS: Record<Exclude<ReferralCheck, 'ok'>, { code: string; message: string }> = {
-  device: { code: 'REFERRAL_NOT_ELIGIBLE', message: 'Referral rewards are only for the first account on a phone' },
-  late: { code: 'REFERRAL_TOO_LATE', message: `A referral code can only be added within ${REFERRAL_APPLY_DAYS} days of signing up` },
+  device: {
+    code: 'REFERRAL_NOT_ELIGIBLE',
+    message: 'This phone was already used for another Chat Aura account. Invite codes only work on the first account made on a phone.',
+  },
+  same_phone: {
+    code: 'REFERRAL_NOT_ELIGIBLE',
+    message: 'This invite code belongs to an account on this same phone. Use a code from a friend instead.',
+  },
+  late: {
+    code: 'REFERRAL_TOO_LATE',
+    message: `Invite codes can only be added in the first ${REFERRAL_APPLY_DAYS} days after signing up. Your account is older than that.`,
+  },
   referrer: { code: 'INVALID_CODE', message: 'This invite code is no longer active' },
 };

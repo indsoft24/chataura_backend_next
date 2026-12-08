@@ -15,6 +15,7 @@ import { basename, resolve } from 'path';
 import { pipeline } from 'stream/promises';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { TestDevicesService } from './test-devices.service';
 import { LedgerService } from '../wallet/ledger.service';
 import {
   bandForXp,
@@ -38,6 +39,7 @@ export class UserService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly testDevices: TestDevicesService,
     private readonly ledger: LedgerService,
   ) {}
 
@@ -143,7 +145,10 @@ export class UserService {
     const referrer = pair.find((u) => u.id === referrerId);
     if (!invitee || !referrer || !referrerIsActive(referrer)) return 'referrer';
     if (!opts.ignoreAge && !withinReferralWindow(invitee.createdAt)) return 'late';
-    if (!(await this.isFirstAccountOnDevice(inviteeId)) || (await this.shareDevice(inviteeId, referrerId))) return 'device';
+    // Team test phones (admin panel list) skip the phone rules; the other rules still apply.
+    if (await this.testDevices.userOnTestPhone(inviteeId)) return 'ok';
+    if (await this.shareDevice(inviteeId, referrerId)) return 'same_phone';
+    if (!(await this.isFirstAccountOnDevice(inviteeId))) return 'device';
     return 'ok';
   }
 
@@ -239,7 +244,7 @@ export class UserService {
     if (!code) {
       throw new BadRequestException({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'invite_code is required' },
+        error: { code: 'VALIDATION_ERROR', message: 'Please enter an invite code.' },
       });
     }
 
@@ -251,7 +256,7 @@ export class UserService {
     if (!referrer) {
       throw new BadRequestException({
         success: false,
-        error: { code: 'INVALID_CODE', message: 'Invalid invite code' },
+        error: { code: 'INVALID_CODE', message: 'This invite code was not found. Please check it and try again.' },
       });
     }
     if (referrer.id === userId) {
@@ -259,7 +264,7 @@ export class UserService {
         success: false,
         error: {
           code: 'INVALID_CODE',
-          message: 'Cannot apply your own invite code',
+          message: 'You cannot use your own invite code.',
         },
       });
     }
@@ -281,7 +286,7 @@ export class UserService {
           success: false,
           error: {
             code: 'ALREADY_APPLIED',
-            message: 'Invite code already applied',
+            message: 'You have already added an invite code. Only one can be added.',
           },
         });
       }

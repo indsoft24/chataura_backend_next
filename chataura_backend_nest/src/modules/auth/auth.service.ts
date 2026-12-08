@@ -23,6 +23,7 @@ type ReferralOutcome =
   | { status: 'applied'; coins: number }
   | { status: 'rejected'; reason: string; message: string };
 import { TokenService } from './token.service';
+import { TestDevicesService } from '../user/test-devices.service';
 import {
   ChangePasswordRequestDto,
   ChangePasswordVerifyDto,
@@ -52,6 +53,7 @@ export class AuthService {
     private readonly online: OnlinePresenceService,
     private readonly users: UserService,
     private readonly redis: RedisService,
+    private readonly testDevices: TestDevicesService,
   ) {}
 
   async register(dto: RegisterDto, deviceId: string | null = null, ip: string | null = null, drmId: string | null = null) {
@@ -170,7 +172,7 @@ export class AuthService {
       return this.panelPayload(user);
     }
     await this.assertDeviceNotBanned(deviceId, drmId, user);
-    await this.assertDeviceAllowsLogin(user, deviceId);
+    await this.assertDeviceAllowsLogin(user, deviceId, drmId);
     await this.recordDevice(user.id, deviceId, drmId);
     return this.authPayload(user);
   }
@@ -244,7 +246,7 @@ export class AuthService {
     } else {
       this.assertAccountActive(user);
       await this.assertDeviceNotBanned(deviceId, drmId, user);
-      await this.assertDeviceAllowsLogin(user, deviceId);
+      await this.assertDeviceAllowsLogin(user, deviceId, drmId);
       if (!user.emailVerifiedAt) {
         const verified =
           payload.email_verified === undefined
@@ -585,6 +587,7 @@ export class AuthService {
         error: { code: 'APP_UPDATE_REQUIRED', message: 'Please update Chat Aura from the Play Store to create a new account.' },
       });
     }
+    if (await this.testDevices.isTestPhone(deviceId, drmId)) return; // team test phone (admin list)
     const max = await this.maxAccountsPerDevice();
     // Same phone seen under either id: a cloned app or re-signed APK gets a new Android ID but keeps the MediaDrm id.
     const rows = await this.prisma.authDevice.findMany({
@@ -605,7 +608,7 @@ export class AuthService {
   }
 
   /** A phone already used by `max` other normal accounts cannot open a further one. */
-  private async assertDeviceAllowsLogin(user: User, deviceId: string | null) {
+  private async assertDeviceAllowsLogin(user: User, deviceId: string | null, drmId: string | null = null) {
     if (user.role !== 'user') return; // staff are never capped
     // No device id = no way to enforce the per-phone cap or ban list, so the account cannot be used.
     if (!deviceId) {
@@ -614,6 +617,7 @@ export class AuthService {
         error: { code: 'APP_UPDATE_REQUIRED', message: 'Please update Chat Aura from the Play Store to log in.' },
       });
     }
+    if (await this.testDevices.isTestPhone(deviceId, drmId)) return; // team test phone (admin list)
     const max = await this.maxAccountsPerDevice();
     const first = await this.prisma.authDevice.findMany({
       where: { deviceId, user: { role: 'user' } },
@@ -779,7 +783,7 @@ export class AuthService {
   /** A code was typed but matched nobody (or none was given). */
   private noReferral(rawCode: string | null | undefined, invitedBy: bigint | null): ReferralOutcome {
     return String(rawCode ?? '').trim() && !invitedBy
-      ? { status: 'rejected', reason: 'invalid_code', message: 'This invite code was not found' }
+      ? { status: 'rejected', reason: 'invalid_code', message: 'This invite code was not found. Please check it and try again.' }
       : { status: 'none' };
   }
 
