@@ -13,6 +13,7 @@ import { bandForXp, ensureLaravelLevelBands } from '../gamification/level-bands'
 import { LedgerService } from '../wallet/ledger.service';
 import { userForApi } from '../user/user.serializer';
 import { staffRoleKey } from '../gamification/frame-eligibility';
+import { DEVICE_BANNED_SESSION, canonicalEmail } from '../auth/device-ban.rules';
 
 const PLATFORM_WALLET_EMAIL =
   process.env.PLATFORM_WALLET_EMAIL?.trim().toLowerCase() ||
@@ -504,6 +505,13 @@ export class AdminService {
     });
     // A suspended staff member must not skip the emailed code on a remembered browser.
     await this.prisma.panelTrustedDevice.deleteMany({ where: { userId: id } });
+    // The same person must not come back with a new account on the same mailbox (Gmail dot / + variants included).
+    if (user.role === 'user' && user.email?.includes('@')) {
+      await this.prisma.bannedEmail.createMany({
+        data: [{ email: canonicalEmail(user.email), userId: id, reason: 'suspended' }],
+        skipDuplicates: true,
+      });
+    }
     return userForApi(u);
   }
 
@@ -550,20 +558,65 @@ export class AdminService {
     };
   }
 
+  /**
+   * Every id known for the same phone as `id`: its Android ID(s) and MediaDrm id(s), one hop through auth_devices
+   * (a cloned app or re-signed APK has a new Android ID but the same MediaDrm id). Also the accounts used on it.
+   */
+  private async samePhone(id: string) {
+    const first = await this.prisma.authDevice.findMany({
+      where: { OR: [{ deviceId: id }, { drmId: id }] },
+      select: { deviceId: true, drmId: true, userId: true },
+    });
+    const drmIds = [...new Set(first.map((r) => r.drmId).filter((v): v is string => !!v))];
+    const second = drmIds.length
+      ? await this.prisma.authDevice.findMany({ where: { drmId: { in: drmIds } }, select: { deviceId: true, drmId: true, userId: true } })
+      : [];
+    const rows = [...first, ...second];
+    const ids = new Set<string>([id]);
+    rows.forEach((r) => { ids.add(r.deviceId); if (r.drmId) ids.add(r.drmId); });
+    const userIds = [...new Set(rows.map((r) => r.userId.toString()))].map((v) => BigInt(v));
+    return { ids: [...ids], userIds };
+  }
+
+  /** Bans the phone under all its ids, signs every normal account on it out at once and blocks their emails for new accounts. */
   async banDevice(actor: AuthUser, deviceId: string, reason?: string) {
     const id = deviceId.trim();
     if (!id || id.length > 128) throw new BadRequestException('Invalid device id');
-    await this.prisma.bannedDevice.upsert({
-      where: { deviceId: id },
-      create: { deviceId: id, reason: reason ?? null, bannedBy: BigInt(actor.id) },
-      update: { reason: reason ?? null },
+    const { ids, userIds } = await this.samePhone(id);
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds }, role: 'user' },
+      select: { id: true, email: true },
     });
-    return { success: true, data: { device_id: id, banned: true } };
+    const userIdList = users.map((u) => u.id);
+    await this.prisma.$transaction([
+      this.prisma.bannedDevice.upsert({
+        where: { deviceId: id },
+        create: { deviceId: id, reason: reason ?? null, bannedBy: BigInt(actor.id) },
+        update: { reason: reason ?? null },
+      }),
+      this.prisma.bannedDevice.createMany({
+        data: ids.filter((x) => x !== id).map((x) => ({ deviceId: x, reason: `same phone as ${id}`, bannedBy: BigInt(actor.id) })),
+        skipDuplicates: true,
+      }),
+      // Any token of these accounts stops working now (the app shows "This device has been banned").
+      this.prisma.user.updateMany({ where: { id: { in: userIdList } }, data: { currentSessionId: DEVICE_BANNED_SESSION } }),
+      this.prisma.refreshToken.deleteMany({ where: { userId: { in: userIdList } } }),
+      this.prisma.bannedEmail.createMany({
+        data: users.filter((u) => u.email?.includes('@')).map((u) => ({ email: canonicalEmail(u.email!), userId: u.id, reason: 'banned_device' })),
+        skipDuplicates: true,
+      }),
+    ]);
+    return { success: true, data: { device_id: id, banned: true, linked_ids: ids.length - 1, accounts_logged_out: userIdList.length } };
   }
 
   async unbanDevice(deviceId: string) {
-    await this.prisma.bannedDevice.deleteMany({ where: { deviceId: deviceId.trim() } });
-    return { success: true, data: { device_id: deviceId.trim(), banned: false } };
+    const id = deviceId.trim();
+    const { ids, userIds } = await this.samePhone(id);
+    await this.prisma.$transaction([
+      this.prisma.bannedDevice.deleteMany({ where: { deviceId: { in: ids } } }),
+      this.prisma.bannedEmail.deleteMany({ where: { userId: { in: userIds }, reason: 'banned_device' } }),
+    ]);
+    return { success: true, data: { device_id: id, banned: false } };
   }
 
   async unsuspend(actor: AuthUser, id: bigint) {
@@ -583,6 +636,7 @@ export class AdminService {
         ...(user.accountStatus === 'suspended' ? { accountStatus: 'active' as const } : {}),
       },
     });
+    await this.prisma.bannedEmail.deleteMany({ where: { userId: id, reason: 'suspended' } });
     return userForApi(u);
   }
 

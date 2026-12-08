@@ -61,9 +61,10 @@ export class AuthController {
     @Headers('x-real-ip') ip?: string,
     @Headers('x-integrity-token') itoken?: string,
     @Headers('x-integrity-nonce') inonce?: string,
+    @Headers('x-device-id2') drmId?: string,
   ) {
     await this.integrity.check('register', itoken, inonce, ip, deviceId);
-    return this.auth.register(dto, normalizeDeviceId(deviceId), ip ?? null);
+    return this.auth.register(dto, normalizeDeviceId(deviceId), ip ?? null, normalizeDeviceId(drmId));
   }
 
   @Public()
@@ -77,6 +78,7 @@ export class AuthController {
     @Headers('x-integrity-token') itoken?: string,
     @Headers('x-integrity-nonce') inonce?: string,
     @Headers('x-real-ip') ip?: string,
+    @Headers('x-device-id2') drmId?: string,
   ) {
     // the admin panel is a browser, not the app
     if (client !== 'admin-panel') await this.integrity.check('login', itoken, inonce, ip, deviceId);
@@ -85,6 +87,7 @@ export class AuthController {
       normalizeDeviceId(deviceId),
       client === 'admin-panel',
       cookieValue(cookie, TRUSTED_COOKIE),
+      normalizeDeviceId(drmId),
     );
   }
 
@@ -128,16 +131,21 @@ export class AuthController {
     @Headers('x-real-ip') ip?: string,
     @Headers('x-integrity-token') itoken?: string,
     @Headers('x-integrity-nonce') inonce?: string,
+    @Headers('x-device-id2') drmId?: string,
   ) {
     await this.integrity.check('google', itoken, inonce, ip, deviceId);
-    return this.auth.google(dto, normalizeDeviceId(deviceId), ip ?? null);
+    return this.auth.google(dto, normalizeDeviceId(deviceId), ip ?? null, normalizeDeviceId(drmId));
   }
 
   @Public()
   @Throttle({ default: { limit: 15, ttl: seconds(60) } })
   @Post('refresh')
-  refresh(@Body() dto: RefreshTokenDto) {
-    return this.auth.refresh(dto);
+  refresh(
+    @Body() dto: RefreshTokenDto,
+    @Headers('x-device-id') deviceId?: string,
+    @Headers('x-device-id2') drmId?: string,
+  ) {
+    return this.auth.refresh(dto, normalizeDeviceId(deviceId), normalizeDeviceId(drmId));
   }
 
   @Public()

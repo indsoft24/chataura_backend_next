@@ -230,11 +230,14 @@ model AuthDevice {
   userId      BigInt   @map("user_id")
   firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(6)
   lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  /// Second phone id (hashed MediaDrm id) sent in X-Device-Id2; banned together with device_id.
+  drmId       String?  @map("drm_id") @db.VarChar(128)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([deviceId, userId])
   @@index([userId])
+  @@index([drmId])
   @@map("auth_devices")
 }
 
@@ -246,6 +249,16 @@ model BannedDevice {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@map("banned_devices")
+}
+
+/// Emails of banned people in canonical form (see canonicalEmail); new accounts with them are refused.
+model BannedEmail {
+  email     String   @id @db.VarChar(255)
+  userId    BigInt?  @map("user_id")
+  reason    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("banned_emails")
 }
 
 model UserDevice {
