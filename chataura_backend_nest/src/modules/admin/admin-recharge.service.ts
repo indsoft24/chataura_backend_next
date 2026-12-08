@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PaymentSource, Prisma, PurchaseStatus } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { WalletService, describeError, gatewayDetails } from '../wallet/wallet.service';
+import { RAZORPAY_TIMEOUT_MS, WalletService, describeError, gatewayDetails } from '../wallet/wallet.service';
+import { withTimeout } from '../../common/resilience/with-timeout';
 import {
   INDIAN_STATES,
   IndianState,
@@ -567,7 +568,11 @@ export class AdminRechargeService {
     for (let skip = 0; skip < MAX; skip += 100) {
       let page: any;
       try {
-        page = await rz.payments.all({ from: Math.floor(from.getTime() / 1000), to: Math.floor(Date.now() / 1000), count: 100, skip });
+        page = await withTimeout(
+          () => rz.payments.all({ from: Math.floor(from.getTime() / 1000), to: Math.floor(Date.now() / 1000), count: 100, skip }),
+          RAZORPAY_TIMEOUT_MS,
+          'Razorpay payments.all',
+        );
       } catch (e) {
         throw new BadRequestException(`Razorpay request failed: ${describeError(e)}`);
       }
@@ -668,7 +673,7 @@ export class AdminRechargeService {
     const result = { imported: 0, skipped: [] as { payment_id: string; reason: string }[] };
     for (const id of ids) {
       try {
-        const p = (await rz.payments.fetch(id)) as Record<string, any>;
+        const p = (await withTimeout(() => rz.payments.fetch(id), RAZORPAY_TIMEOUT_MS, 'Razorpay payments.fetch')) as Record<string, any>;
         if (p.status !== 'captured') {
           result.skipped.push({ payment_id: id, reason: `status is ${p.status}` });
           continue;

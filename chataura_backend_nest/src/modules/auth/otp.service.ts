@@ -101,6 +101,9 @@ export class OtpService {
       host,
       port: Number(this.config.get('SMTP_PORT', '587')),
       secure: false,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
       auth: {
         user: this.config.get('SMTP_USER'),
         pass: this.config.get('SMTP_PASS'),

@@ -5,6 +5,9 @@ import { App, initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
 import { PrismaService } from '../prisma/prisma.service';
+import { withTimeout } from '../resilience/with-timeout';
+
+const FCM_SEND_TIMEOUT_MS = 10_000;
 
 @Injectable()
 export class FcmService implements OnModuleInit {
@@ -155,14 +158,17 @@ export class FcmService implements OnModuleInit {
       }
       const messaging = getMessaging(this.app);
       for (const token of tokens) {
-        await messaging
-          .send({
-            token,
-            data: params.data ?? {},
-            notification: { title: params.title, body: params.body },
-            android: { priority: 'high', notification: { sound: 'default' } },
-          })
-          .catch((err: { message?: string }) =>
+        await withTimeout(
+          () =>
+            messaging.send({
+              token,
+              data: params.data ?? {},
+              notification: { title: params.title, body: params.body },
+              android: { priority: 'high', notification: { sound: 'default' } },
+            }),
+          FCM_SEND_TIMEOUT_MS,
+          'FCM send',
+        ).catch((err: { message?: string }) =>
             this.logger.debug(`sendUserNotification failed: ${String(err?.message ?? err)}`),
           );
       }
@@ -237,21 +243,26 @@ export class FcmService implements OnModuleInit {
       const targetTokens = Array.from(tokens);
       for (const token of targetTokens) {
         try {
-          await messaging.send({
-            token,
-            data: dataPayload,
-            notification: {
-              title: params.senderName || 'ChatAura',
-              body: bodyText,
-            },
-            android: {
-              priority: 'high',
-              notification: {
-                clickAction: 'FLUTTER_NOTIFICATION_CLICK',
-                sound: 'default',
-              },
-            },
-          });
+          await withTimeout(
+            () =>
+              messaging.send({
+                token,
+                data: dataPayload,
+                notification: {
+                  title: params.senderName || 'ChatAura',
+                  body: bodyText,
+                },
+                android: {
+                  priority: 'high',
+                  notification: {
+                    clickAction: 'FLUTTER_NOTIFICATION_CLICK',
+                    sound: 'default',
+                  },
+                },
+              }),
+            FCM_SEND_TIMEOUT_MS,
+            'FCM send',
+          );
         } catch (err: any) {
           const errorCode = err?.code || '';
           if (

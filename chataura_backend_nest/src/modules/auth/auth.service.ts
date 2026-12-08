@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +23,7 @@ type ReferralOutcome =
   | { status: 'applied'; coins: number }
   | { status: 'rejected'; reason: string; message: string };
 import { TokenService } from './token.service';
+import { isTimeoutError } from '../../common/resilience/with-timeout';
 import {
   ChangePasswordRequestDto,
   ChangePasswordVerifyDto,
@@ -813,12 +815,18 @@ export class AuthService {
     try {
       const url = new URL('https://oauth2.googleapis.com/tokeninfo');
       url.searchParams.set('id_token', idToken);
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (!res.ok) return null;
       const payload = (await res.json()) as Record<string, unknown>;
       if (payload.aud !== clientId) return null;
       return payload;
-    } catch {
+    } catch (e) {
+      if (isTimeoutError(e)) {
+        throw new ServiceUnavailableException({
+          success: false,
+          error: { code: 'GOOGLE_TIMEOUT', message: 'Google sign-in is slow right now. Please try again.' },
+        });
+      }
       return null;
     }
   }

@@ -24,6 +24,10 @@ import { ensureCpAffectionGiftCatalog } from '../room/cp-affection-gifts.catalog
 import { ensureExtraGiftCatalogs } from '../room/extra-gift-catalogs';
 import { RelationshipEngineService } from '../relationship/relationship-engine.service';
 import { LedgerService } from './ledger.service';
+import { withTimeout } from '../../common/resilience/with-timeout';
+
+/** Longest wait for one Razorpay API call. */
+export const RAZORPAY_TIMEOUT_MS = 10_000;
 import { isWholesaleAudience, splitPackagesForViewer } from './coin-seller.rules';
 import { tierOf } from '../../common/admin-tier';
 import { TtlMemo } from '../../common/cache/ttl-memo';
@@ -139,16 +143,22 @@ export class WalletService {
     let orderId: string;
     if (this.razorpay) {
       try {
-        const order = await this.razorpay.orders.create({
-          amount: amountMinor,
-          currency,
-          receipt: `ca_${userId}_${Date.now()}`,
-          notes: {
-            user_id: String(userId),
-            package_id: String(pkg.id),
-            coins: String(pkg.coins),
-          },
-        });
+        const rz = this.razorpay;
+        const order = await withTimeout(
+          () =>
+            rz.orders.create({
+              amount: amountMinor,
+              currency,
+              receipt: `ca_${userId}_${Date.now()}`,
+              notes: {
+                user_id: String(userId),
+                package_id: String(pkg.id),
+                coins: String(pkg.coins),
+              },
+            }),
+          RAZORPAY_TIMEOUT_MS,
+          'Razorpay orders.create',
+        );
         orderId = String(order.id);
       } catch (e) {
         this.logger.error(`Razorpay order failed: ${String(e)}`);
@@ -1128,7 +1138,12 @@ export class WalletService {
     for (const order of pendingOrders) {
       totals.checked++;
       try {
-        const payments = await this.razorpay.orders.fetchPayments(order.razorpayOrderId!);
+        const rz = this.razorpay;
+        const payments = await withTimeout(
+          () => rz.orders.fetchPayments(order.razorpayOrderId!),
+          RAZORPAY_TIMEOUT_MS,
+          'Razorpay orders.fetchPayments',
+        );
         const outcome = await this.applyGatewayPayments(order, ((payments as any)?.items ?? []) as RazorpayPayment[], {
           allowAutoCredit: true,
         });
