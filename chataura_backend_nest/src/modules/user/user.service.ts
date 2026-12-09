@@ -3,6 +3,7 @@ import { recordVisit } from '../svip/svip-visits';
 import { SVIP_STEALTH_LEVEL, svipLevelFor } from '../svip/svip-gates';
 import { wornMedals } from '../medal/medal.rules';
 import { withUniqueDisplayId } from './display-id';
+import { addReferralLink } from './referral-tree';
 import {
   BadRequestException,
   Injectable,
@@ -188,6 +189,9 @@ export class UserService {
         { source: 'referral', currency: 'coins', referee_id: Number(inviteeId) },
       );
     }
+
+    // Cash card tree: only accounts made after the start date join it (no-op otherwise).
+    await addReferralLink(tx, inviteeId, referrerId);
 
     const invited = await tx.user.count({ where: { invitedBy: referrerId } });
     if (milestone.enabled && invited >= milestone.required_count && milestone.coins > 0) {

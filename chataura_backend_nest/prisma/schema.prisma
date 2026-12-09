@@ -2255,3 +2255,25 @@ model TestDevice {
   @@index([deviceId])
   @@map("test_devices")
 }
+
+/// Referral cash card tree: who brought whom, only for links made after `cash_card_start_at`.
+/// One row per invitee, written once (same transaction as the paid invite), never changed.
+model ReferralLink {
+  userId    BigInt   @id @map("user_id")
+  parentId  BigInt   @map("parent_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([parentId])
+  @@map("referral_links")
+}
+
+/// The up-to-10 people above each user in the cash card tree (closure table). depth 1 = direct inviter.
+model ReferralAncestor {
+  userId     BigInt @map("user_id")
+  depth      Int    @db.SmallInt
+  ancestorId BigInt @map("ancestor_id")
+
+  @@id([userId, depth])
+  @@index([ancestorId, depth])
+  @@map("referral_ancestors")
+}
