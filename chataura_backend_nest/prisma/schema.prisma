@@ -2277,3 +2277,71 @@ model ReferralAncestor {
   @@index([ancestorId, depth])
   @@map("referral_ancestors")
 }
+
+/// Referral cash card balance (paise). Users: one 7-day clock (expires_at); sellers: no clock.
+model CashCardWallet {
+  userId         BigInt    @id @map("user_id")
+  balancePaise   BigInt    @default(0) @map("balance_paise")
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+  expiryWarnedAt DateTime? @map("expiry_warned_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("cash_card_wallets")
+}
+
+/// Every cash card movement. EARN, REDEEM, TO_SELLER, FROM_USER, SETTLE, EXPIRE, REVERSE, ADMIN_ADJUST.
+model CashCardLedger {
+  id            BigInt   @id @default(autoincrement())
+  userId        BigInt   @map("user_id")
+  kind          String   @db.VarChar(16)
+  amountPaise   BigInt   @map("amount_paise")
+  balanceAfter  BigInt   @map("balance_after")
+  referenceId   String   @map("reference_id") @db.VarChar(128)
+  sourceId      BigInt?  @map("source_id")
+  level         Int?     @db.SmallInt
+  otherUserId   BigInt?  @map("other_user_id")
+  coins         BigInt?
+  packageId     BigInt?  @map("package_id")
+  adminId       BigInt?  @map("admin_id")
+  reason        String?  @db.Text
+  meta          Json?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([userId, referenceId])
+  @@index([userId, createdAt])
+  @@index([sourceId])
+  @@index([otherUserId, kind, createdAt])
+  @@index([kind, createdAt])
+  @@map("cash_card_ledger")
+}
+
+/// One row per recharge looked at by the cash card worker (paid, skipped with a reason, or reversed).
+model CashCardSource {
+  id                BigInt   @id @default(autoincrement())
+  coinTransactionId BigInt   @unique @map("coin_transaction_id")
+  payerId           BigInt   @map("payer_id")
+  kind              String   @db.VarChar(16)
+  amountPaise       BigInt   @map("amount_paise")
+  paidPaise         BigInt   @default(0) @map("paid_paise")
+  status            String   @db.VarChar(16)
+  skipReason        String?  @map("skip_reason") @db.VarChar(32)
+  shortfallPaise    BigInt   @default(0) @map("shortfall_paise")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([payerId, createdAt])
+  @@index([status, createdAt])
+  @@map("cash_card_sources")
+}
+
+/// Single row (id 1): the last coin_transactions.id the cash card worker has looked at.
+model CashCardCursor {
+  id        Int      @id @default(1)
+  lastTxId  BigInt   @map("last_tx_id")
+  /// Rows at or below this id are never paid (they came while the switch was off).
+  floorTxId BigInt   @map("floor_tx_id")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("cash_card_cursor")
+}

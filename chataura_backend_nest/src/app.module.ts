@@ -31,6 +31,7 @@ import { FxAssetsModule } from './modules/fx-assets/fx-assets.module';
 import { WebModule } from './modules/web/web.module';
 import { RewardsModule } from './modules/rewards/rewards.module';
 import { SvipModule } from './modules/svip/svip.module';
+import { CashCardModule } from './modules/cash-card/cash-card.module';
 import { MedalModule } from './modules/medal/medal.module';
 import { DiceModule } from './modules/dice/dice.module';
 import { BattleModule } from './modules/battle/battle.module';
@@ -78,6 +79,7 @@ import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
     WebModule,
     RewardsModule,
     SvipModule,
+    CashCardModule,
     MedalModule,
     DiceModule,
     MusicalChairModule,
