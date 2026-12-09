@@ -150,6 +150,12 @@ run('cash card admin fixes (real DB)', () => {
       after.shortfalls.find((a) => a.source_id === alert!.source_id)
         ?.shortfall_paise,
     ).toBe(600);
+
+    // The same recharge is found by payment id and by "src:<source id>" (history link).
+    const byPay = (await admin.source(pay)).data;
+    const bySrc = (await admin.source(`src:${alert!.source_id}`)).data;
+    expect(bySrc.transaction.id).toBe(byPay.transaction.id);
+    expect(bySrc.source?.status).toBe('reversed');
   });
 
   it('a recharge already refunded when the worker sees it pays nobody', async () => {

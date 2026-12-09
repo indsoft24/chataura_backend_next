@@ -58,6 +58,7 @@ const MENU_GROUPS = [
       { name: 'Test Phones', href: '/test-phones' },
       { name: 'Coin Sellers', href: '/coin-sellers' },
       { name: 'Seller History', href: '/coin-sellers/history' },
+      { name: 'Cash Card', href: '/cash-card' },
       { name: 'Withdrawals (legacy)', href: '/withdrawals' },
       { name: 'Reports', href: '/reports' },
       { name: 'Party Room Analytics', href: '/party-room-analytics' },

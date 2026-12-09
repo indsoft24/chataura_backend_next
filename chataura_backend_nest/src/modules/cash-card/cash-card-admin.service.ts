@@ -596,12 +596,22 @@ export class CashCardAdminService {
     const term = String(q ?? '').trim();
     if (!term)
       cashCardError('VALIDATION_ERROR', 'Enter a payment id or transaction id');
+    // "src:<id>" = a cash card source id (what the history rows show as "recharge #").
+    const srcId = /^src:(\d{1,18})$/.exec(term)?.[1];
+    const bySource = srcId
+      ? await this.prisma.cashCardSource.findUnique({
+          where: { id: BigInt(srcId) },
+          select: { coinTransactionId: true },
+        })
+      : null;
     const tx = await this.prisma.coinTransaction.findFirst({
       where: {
-        OR: [
-          { referenceId: term },
-          ...(/^\d{1,18}$/.test(term) ? [{ id: BigInt(term) }] : []),
-        ],
+        OR: bySource
+          ? [{ id: bySource.coinTransactionId }]
+          : [
+              { referenceId: term },
+              ...(/^\d{1,18}$/.test(term) ? [{ id: BigInt(term) }] : []),
+            ],
         type: { in: ['RECHARGE', 'SELLER_TRANSFER'] },
       },
       orderBy: { id: 'desc' },
