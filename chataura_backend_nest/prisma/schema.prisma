@@ -2345,3 +2345,15 @@ model CashCardCursor {
 
   @@map("cash_card_cursor")
 }
+
+/// Every change to the cash card settings: who, when, before and after.
+model CashCardSettingsLog {
+  id        BigInt   @id @default(autoincrement())
+  adminId   BigInt   @map("admin_id")
+  before    Json
+  after     Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("cash_card_settings_log")
+}

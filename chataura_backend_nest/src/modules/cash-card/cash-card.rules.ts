@@ -14,6 +14,8 @@ export interface CashCardSettings {
   sellerCoinsPerInr: number;
   redeemMinPaise: bigint;
   sellerMinPaise: bigint;
+  /** Admin adjust / settle / reverse above this needs the superadmin. */
+  adminBigPaise: bigint;
 }
 
 export const CASH_CARD_KEYS = {
@@ -26,10 +28,16 @@ export const CASH_CARD_KEYS = {
   sellerCoinsPerInr: 'cash_card_seller_coins_per_inr',
   redeemMinInr: 'cash_card_redeem_min_inr',
   sellerMinInr: 'cash_card_seller_min_inr',
+  adminBigInr: 'cash_card_admin_big_inr',
 } as const;
 
 const num = (v: unknown, def: number, min: number, max: number) => {
-  const n = typeof v === 'string' && v.trim() ? Number(v) : typeof v === 'number' ? v : NaN;
+  const n =
+    typeof v === 'string' && v.trim()
+      ? Number(v)
+      : typeof v === 'number'
+        ? v
+        : NaN;
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
 };
 
@@ -43,14 +51,46 @@ export function cashCardSettings(extra: unknown): CashCardSettings {
     level1Bps: Math.round(num(x[k.level1Pct], 2, 0, 20) * 100),
     otherBps: Math.round(num(x[k.otherPct], 1, 0, 20) * 100),
     validDays: Math.floor(num(x[k.validDays], 7, 1, 60)),
-    sellerCoinsPerInr: Math.floor(num(x[k.sellerCoinsPerInr], 50_000, 1, 100_000_000)),
-    redeemMinPaise: BigInt(Math.round(num(x[k.redeemMinInr], 100, 1, 1_000_000) * 100)),
-    sellerMinPaise: BigInt(Math.round(num(x[k.sellerMinInr], 500, 1, 1_000_000) * 100)),
+    sellerCoinsPerInr: Math.floor(
+      num(x[k.sellerCoinsPerInr], 50_000, 1, 100_000_000),
+    ),
+    redeemMinPaise: BigInt(
+      Math.round(num(x[k.redeemMinInr], 100, 1, 1_000_000) * 100),
+    ),
+    sellerMinPaise: BigInt(
+      Math.round(num(x[k.sellerMinInr], 500, 1, 1_000_000) * 100),
+    ),
+    adminBigPaise: BigInt(
+      Math.round(num(x[k.adminBigInr], 5_000, 1, 10_000_000) * 100),
+    ),
+  };
+}
+
+/** Settings as stored and as the admin panel shows them (rupees / percent, not paise / bps). */
+export function cashCardSettingsForApi(
+  s: CashCardSettings,
+): Record<string, string | number | boolean | null> {
+  const k = CASH_CARD_KEYS;
+  return {
+    [k.enabled]: s.enabled,
+    [k.startAt]: s.startAt?.toISOString() ?? null,
+    [k.paidLevels]: s.paidLevels,
+    [k.level1Pct]: s.level1Bps / 100,
+    [k.otherPct]: s.otherBps / 100,
+    [k.validDays]: s.validDays,
+    [k.sellerCoinsPerInr]: s.sellerCoinsPerInr,
+    [k.redeemMinInr]: Number(s.redeemMinPaise) / 100,
+    [k.sellerMinInr]: Number(s.sellerMinPaise) / 100,
+    [k.adminBigInr]: Number(s.adminBigPaise) / 100,
   };
 }
 
 /** A level's share of a recharge, rounded down to whole paise. */
-export function levelShare(amountPaise: bigint, level: number, s: CashCardSettings): bigint {
+export function levelShare(
+  amountPaise: bigint,
+  level: number,
+  s: CashCardSettings,
+): bigint {
   if (level < 1 || level > s.paidLevels) return 0n;
   const bps = level === 1 ? s.level1Bps : s.otherBps;
   return (amountPaise * BigInt(bps)) / 10_000n;
@@ -72,6 +112,7 @@ export function rupees(paise: bigint): string {
 
 /** Why a recharge paid nobody (kept on its `cash_card_sources` row). */
 export type CashCardSkip =
+  | 'refunded'
   | 'not_razorpay'
   | 'not_inr'
   | 'no_purchase'

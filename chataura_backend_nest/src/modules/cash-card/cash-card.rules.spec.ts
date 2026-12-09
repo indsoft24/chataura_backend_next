@@ -1,4 +1,9 @@
-import { cashCardSettings, levelShare, rupees, sellerCoinsToPaise } from './cash-card.rules';
+import {
+  cashCardSettings,
+  levelShare,
+  rupees,
+  sellerCoinsToPaise,
+} from './cash-card.rules';
 
 describe('cash card rules', () => {
   const s = cashCardSettings({});

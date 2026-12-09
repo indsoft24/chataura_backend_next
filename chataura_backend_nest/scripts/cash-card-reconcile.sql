@@ -36,3 +36,13 @@ SELECT a.user_id, a.depth FROM referral_ancestors a
     OR (a.depth > 1 AND NOT EXISTS (
           SELECT 1 FROM referral_links k JOIN referral_ancestors p ON p.user_id = k.parent_id
            WHERE k.user_id = a.user_id AND p.depth = a.depth - 1 AND p.ancestor_id = a.ancestor_id));
+
+-- 8. A reversed recharge where taken back + shortfall is not what it paid.
+SELECT s.id, s.paid_paise, s.shortfall_paise, COALESCE(-SUM(l.amount_paise), 0) AS taken
+  FROM cash_card_sources s LEFT JOIN cash_card_ledger l ON l.source_id = s.id AND l.kind = 'REVERSE'
+ WHERE s.status = 'reversed'
+ GROUP BY s.id HAVING COALESCE(-SUM(l.amount_paise), 0) + s.shortfall_paise <> s.paid_paise;
+
+-- 9. An admin change without an admin or a reason.
+SELECT id, user_id, kind FROM cash_card_ledger
+ WHERE kind IN ('ADMIN_ADJUST', 'SETTLE', 'REVERSE') AND (admin_id IS NULL OR COALESCE(reason, '') = '');

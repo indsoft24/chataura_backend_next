@@ -5,6 +5,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { FcmService } from '../../common/fcm/fcm.service';
 import { referrerIsActive } from '../user/referral.rules';
 import { uplineOf } from '../user/referral-tree';
+import { cashCardError } from './cash-card.errors';
 import {
   type CashCardSettings,
   type CashCardSkip,
@@ -56,8 +57,13 @@ export class CashCardService {
     private readonly fcm: FcmService,
   ) {}
 
-  async settings(client: Pick<Tx, 'adminSetting'> = this.prisma): Promise<CashCardSettings> {
-    const row = await client.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } });
+  async settings(
+    client: Pick<Tx, 'adminSetting'> = this.prisma,
+  ): Promise<CashCardSettings> {
+    const row = await client.adminSetting.findUnique({
+      where: { id: 1 },
+      select: { extraSettings: true },
+    });
     return cashCardSettings(row?.extraSettings);
   }
 
@@ -72,7 +78,11 @@ export class CashCardService {
   }
 
   /** Ends a cycle whose time is up: the whole balance goes, written as one EXPIRE row. */
-  async expireIfDue(tx: Tx, w: WalletRow, now = new Date()): Promise<WalletRow> {
+  async expireIfDue(
+    tx: Tx,
+    w: WalletRow,
+    now = new Date(),
+  ): Promise<WalletRow> {
     if (!w.expires_at || w.expires_at > now) return w;
     if (w.balance_paise > 0n) {
       await tx.cashCardLedger.create({
@@ -118,7 +128,9 @@ export class CashCardService {
     let w = await this.lockWallet(tx, p.userId);
     w = await this.expireIfDue(tx, w, now);
     const balance = w.balance_paise + p.amountPaise;
-    const expiresAt = p.isSeller ? null : (w.expires_at ?? new Date(now.getTime() + p.validDays * DAY_MS));
+    const expiresAt = p.isSeller
+      ? null
+      : (w.expires_at ?? new Date(now.getTime() + p.validDays * DAY_MS));
     await tx.cashCardWallet.update({
       where: { userId: p.userId },
       data: {
@@ -145,6 +157,69 @@ export class CashCardService {
     return { balance, expiresAt };
   }
 
+  /**
+   * Takes money off a wallet (closing an ended cycle first). Normally refuses more than the balance;
+   * `takeWhatIsLeft` (refund reverse) takes up to the balance instead and reports what it took.
+   * Spent to 0 = the cycle is over: the next card starts a fresh clock.
+   */
+  async debit(
+    tx: Tx,
+    p: {
+      userId: bigint;
+      amountPaise: bigint;
+      kind: 'REDEEM' | 'TO_SELLER' | 'SETTLE' | 'REVERSE' | 'ADMIN_ADJUST';
+      referenceId: string;
+      takeWhatIsLeft?: boolean;
+      sourceId?: bigint;
+      level?: number;
+      otherUserId?: bigint;
+      coins?: bigint;
+      packageId?: bigint;
+      adminId?: bigint;
+      reason?: string;
+      meta?: Prisma.InputJsonValue;
+    },
+    now = new Date(),
+  ): Promise<{ taken: bigint; balance: bigint }> {
+    let w = await this.lockWallet(tx, p.userId);
+    w = await this.expireIfDue(tx, w, now);
+    if (w.balance_paise < p.amountPaise && !p.takeWhatIsLeft) {
+      cashCardError(
+        'INSUFFICIENT_BALANCE',
+        `The cash card has only ${rupees(w.balance_paise)}.`,
+      );
+    }
+    const taken =
+      w.balance_paise < p.amountPaise ? w.balance_paise : p.amountPaise;
+    if (taken <= 0n) return { taken: 0n, balance: w.balance_paise };
+    const balance = w.balance_paise - taken;
+    await tx.cashCardWallet.update({
+      where: { userId: p.userId },
+      data: {
+        balancePaise: balance,
+        ...(balance === 0n ? { expiresAt: null, expiryWarnedAt: null } : {}),
+      },
+    });
+    await tx.cashCardLedger.create({
+      data: {
+        userId: p.userId,
+        kind: p.kind,
+        amountPaise: -taken,
+        balanceAfter: balance,
+        referenceId: p.referenceId,
+        sourceId: p.sourceId ?? null,
+        level: p.level ?? null,
+        otherUserId: p.otherUserId ?? null,
+        coins: p.coins ?? null,
+        packageId: p.packageId ?? null,
+        adminId: p.adminId ?? null,
+        reason: p.reason ?? null,
+        meta: p.meta,
+      },
+    });
+    return { taken, balance };
+  }
+
   // ---------------------------------------------------------------- earning worker
 
   @Cron('* * * * *')
@@ -159,21 +234,29 @@ export class CashCardService {
   /** One worker run. Returns how many recharges were looked at. */
   async runEarnBatch(limit = EARN_BATCH): Promise<number> {
     const s = await this.settings();
-    const [{ max }] = await this.prisma.$queryRaw<{ max: bigint | null }[]>`SELECT MAX(id) AS max FROM coin_transactions`;
+    const [{ max }] = await this.prisma.$queryRaw<
+      { max: bigint | null }[]
+    >`SELECT MAX(id) AS max FROM coin_transactions`;
     const maxId = max ?? 0n;
-    const cursor = await this.prisma.cashCardCursor.findUnique({ where: { id: 1 } });
+    const cursor = await this.prisma.cashCardCursor.findUnique({
+      where: { id: 1 },
+    });
 
     // Switched off (or never started): move past everything, so switching on never pays the gap.
     if (!s.enabled || !s.startAt || !cursor) {
       await this.prisma.cashCardCursor.upsert({
         where: { id: 1 },
         create: { id: 1, lastTxId: maxId, floorTxId: maxId },
-        update: s.enabled && s.startAt ? {} : { lastTxId: maxId, floorTxId: maxId },
+        update:
+          s.enabled && s.startAt ? {} : { lastTxId: maxId, floorTxId: maxId },
       });
       return 0;
     }
 
-    const from = cursor.lastTxId - LOOKBACK_IDS > cursor.floorTxId ? cursor.lastTxId - LOOKBACK_IDS : cursor.floorTxId;
+    const from =
+      cursor.lastTxId - LOOKBACK_IDS > cursor.floorTxId
+        ? cursor.lastTxId - LOOKBACK_IDS
+        : cursor.floorTxId;
     const rows = await this.prisma.$queryRaw<RechargeRow[]>`
       SELECT t.id, t.user_id AS "userId", t.type, t.coin_amount AS "coinAmount",
              t.reference_id AS "referenceId", t.meta
@@ -194,13 +277,20 @@ export class CashCardService {
     // A full batch may leave more behind it: only move up to what was read.
     const next = rows.length === limit ? rows[rows.length - 1].id : maxId;
     if (next > cursor.lastTxId) {
-      await this.prisma.cashCardCursor.update({ where: { id: 1 }, data: { lastTxId: next } });
+      await this.prisma.cashCardCursor.update({
+        where: { id: 1 },
+        data: { lastTxId: next },
+      });
     }
     return rows.length;
   }
 
   /** Turns one coin_transactions row into a source row and pays the upline, all in one transaction. */
-  async processRecharge(r: RechargeRow, s: CashCardSettings, now = new Date()): Promise<void> {
+  async processRecharge(
+    r: RechargeRow,
+    s: CashCardSettings,
+    now = new Date(),
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const { kind, amountPaise, skip } = await this.classify(tx, r, s);
       const [src] = await tx.$queryRaw<{ id: bigint }[]>`
@@ -210,14 +300,24 @@ export class CashCardService {
         RETURNING id`;
       if (!src || skip) return; // already handled, or nothing to pay
 
-      const paid = await this.payUpline(tx, src.id, r.userId, amountPaise, s, now);
+      const paid = await this.payUpline(
+        tx,
+        src.id,
+        r.userId,
+        amountPaise,
+        s,
+        now,
+      );
       if (paid.total === 0n) {
         await tx.cashCardSource.update({
           where: { id: src.id },
           data: { status: 'skipped', skipReason: paid.reason },
         });
       } else {
-        await tx.cashCardSource.update({ where: { id: src.id }, data: { paidPaise: paid.total } });
+        await tx.cashCardSource.update({
+          where: { id: src.id },
+          data: { paidPaise: paid.total },
+        });
       }
     });
   }
@@ -227,34 +327,53 @@ export class CashCardService {
     r: RechargeRow,
     s: CashCardSettings,
   ): Promise<{ kind: string; amountPaise: bigint; skip: CashCardSkip | null }> {
-    const payer = await tx.user.findUnique({ where: { id: r.userId }, select: { role: true } });
+    const payer = await tx.user.findUnique({
+      where: { id: r.userId },
+      select: { role: true },
+    });
     if (r.type === 'RECHARGE') {
       const purchase = r.referenceId
         ? await tx.coinPurchaseTransaction.findFirst({
-            where: { razorpayPaymentId: r.referenceId, userId: r.userId, status: 'success' },
-            select: { paymentSource: true, currency: true, amountMinor: true },
+            where: {
+              razorpayPaymentId: r.referenceId,
+              userId: r.userId,
+              status: 'success',
+            },
+            select: {
+              paymentSource: true,
+              currency: true,
+              amountMinor: true,
+              gatewayStatus: true,
+            },
           })
         : null;
       const amountPaise = BigInt(purchase?.amountMinor ?? 0);
       const skip: CashCardSkip | null = !purchase
         ? 'no_purchase'
-        : purchase.paymentSource !== 'RAZORPAY'
-          ? 'not_razorpay'
-          : purchase.currency.toUpperCase() !== 'INR'
-            ? 'not_inr'
-            : payer?.role === 'seller'
-              ? 'payer_seller'
-              : amountPaise <= 0n
-                ? 'zero_amount'
-                : null;
+        : purchase.gatewayStatus === 'refunded'
+          ? 'refunded'
+          : purchase.paymentSource !== 'RAZORPAY'
+            ? 'not_razorpay'
+            : purchase.currency.toUpperCase() !== 'INR'
+              ? 'not_inr'
+              : payer?.role === 'seller'
+                ? 'payer_seller'
+                : amountPaise <= 0n
+                  ? 'zero_amount'
+                  : null;
       return { kind: 'razorpay', amountPaise, skip };
     }
     // SELLER_TRANSFER, receiving side: counts only from a real coin seller to a normal user.
     const meta = (r.meta as Record<string, unknown> | null) ?? {};
     const senderRaw = meta.sender_id;
-    const senderId = typeof senderRaw === 'number' || typeof senderRaw === 'string' ? BigInt(senderRaw) : null;
+    const senderId = /^\d{1,18}$/.test(String(senderRaw ?? ''))
+      ? BigInt(String(senderRaw))
+      : null;
     const sender = senderId
-      ? await tx.user.findUnique({ where: { id: senderId }, select: { role: true } })
+      ? await tx.user.findUnique({
+          where: { id: senderId },
+          select: { role: true },
+        })
       : null;
     const amountPaise = sellerCoinsToPaise(r.coinAmount, s);
     const skip: CashCardSkip | null =
@@ -284,7 +403,13 @@ export class CashCardService {
     const [people, samePhone] = await Promise.all([
       tx.user.findMany({
         where: { id: { in: ids } },
-        select: { id: true, role: true, deletedAt: true, accountStatus: true, isSuspended: true },
+        select: {
+          id: true,
+          role: true,
+          deletedAt: true,
+          accountStatus: true,
+          isSuspended: true,
+        },
       }),
       tx.$queryRaw<{ user_id: bigint }[]>`
         SELECT DISTINCT b.user_id
@@ -297,10 +422,22 @@ export class CashCardService {
     const blocked = new Set(samePhone.map((r) => r.user_id.toString()));
 
     const pay = upline
-      .map((u) => ({ ...u, share: levelShare(amountPaise, u.depth, s), who: byId.get(u.ancestorId.toString()) }))
-      .filter((u) => u.share > 0n && u.who && referrerIsActive(u.who) && !blocked.has(u.ancestorId.toString()))
+      .map((u) => ({
+        ...u,
+        share: levelShare(amountPaise, u.depth, s),
+        who: byId.get(u.ancestorId.toString()),
+      }))
+      .filter(
+        (u) =>
+          u.share > 0n &&
+          u.who &&
+          referrerIsActive(u.who) &&
+          !blocked.has(u.ancestorId.toString()),
+      )
       // Lock wallets in id order, like LedgerService.lockUsers, so two payouts never deadlock.
-      .sort((a, b) => (a.ancestorId < b.ancestorId ? -1 : a.ancestorId > b.ancestorId ? 1 : 0));
+      .sort((a, b) =>
+        a.ancestorId < b.ancestorId ? -1 : a.ancestorId > b.ancestorId ? 1 : 0,
+      );
 
     let total = 0n;
     for (const u of pay) {
@@ -345,8 +482,12 @@ export class CashCardService {
     });
     for (const { userId } of due) {
       await this.prisma
-        .$transaction(async (tx) => this.expireIfDue(tx, await this.lockWallet(tx, userId), now))
-        .catch((e) => this.logger.warn(`cash card expire(${userId}) failed: ${String(e)}`));
+        .$transaction(async (tx) =>
+          this.expireIfDue(tx, await this.lockWallet(tx, userId), now),
+        )
+        .catch((e) =>
+          this.logger.warn(`cash card expire(${userId}) failed: ${String(e)}`),
+        );
     }
     return due.length;
   }
