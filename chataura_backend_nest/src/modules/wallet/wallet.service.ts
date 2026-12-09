@@ -30,7 +30,7 @@ import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit
 
 /** Longest wait for one Razorpay API call. */
 export const RAZORPAY_TIMEOUT_MS = 10_000;
-import { isWholesaleAudience, splitPackagesForViewer } from './coin-seller.rules';
+import { isWholesaleAudience, normalizeSalePrice, splitPackagesForViewer } from './coin-seller.rules';
 import { tierOf } from '../../common/admin-tier';
 import { TtlMemo } from '../../common/cache/ttl-memo';
 
@@ -468,8 +468,21 @@ export class WalletService {
       receiver_id: number | string;
       coin_amount: number | string;
       note?: string;
+      /** Money the seller got for these coins (optional, shown in seller history). */
+      price_amount?: number | string;
+      price_currency?: string;
     },
   ) {
+    let price: { amount: number; currency: string } | null;
+    try {
+      price = normalizeSalePrice(body.price_amount, body.price_currency);
+    } catch (e) {
+      throw new BadRequestException({
+        success: false,
+        error: { code: 'INVALID_PRICE', message: (e as Error).message },
+      });
+    }
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 200) : null;
     const sender = await this.prisma.user.findUniqueOrThrow({
       where: { id: senderId },
     });
@@ -516,10 +529,16 @@ export class WalletService {
           senderId,
           amount,
           'SELLER_TRANSFER',
-          body.note ?? 'Coin transfer',
+          note ?? 'Coin transfer',
           `to_${transferKey}`,
           senderLocked,
-          { source: 'wallet', currency: 'coins', receiver_id: Number(receiverId) },
+          {
+            source: 'wallet',
+            currency: 'coins',
+            receiver_id: Number(receiverId),
+            ...(note ? { note } : {}),
+            ...(price ? { price_amount: price.amount, price_currency: price.currency } : {}),
+          },
         );
         const recvAfter = await this.ledger.creditCoins(
           tx,

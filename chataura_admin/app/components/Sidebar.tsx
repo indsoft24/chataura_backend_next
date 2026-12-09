@@ -57,6 +57,7 @@ const MENU_GROUPS = [
       { name: 'Banned Devices', href: '/banned-devices' },
       { name: 'Test Phones', href: '/test-phones' },
       { name: 'Coin Sellers', href: '/coin-sellers' },
+      { name: 'Seller History', href: '/coin-sellers/history' },
       { name: 'Withdrawals (legacy)', href: '/withdrawals' },
       { name: 'Reports', href: '/reports' },
       { name: 'Party Room Analytics', href: '/party-room-analytics' },

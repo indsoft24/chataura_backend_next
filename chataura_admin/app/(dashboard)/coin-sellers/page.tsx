@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
@@ -285,6 +286,9 @@ export default function CoinSellersPage() {
           </p>
         </div>
         <div className="cp-header-actions">
+          <Link className="cp-btn cp-btn-lg cp-btn-ghost" href="/coin-sellers/history">
+            Seller history
+          </Link>
           <button className="cp-btn cp-btn-lg cp-btn-primary" onClick={openAdd}>
             + Add seller
           </button>
@@ -399,6 +403,9 @@ export default function CoinSellersPage() {
                         >
                           {r.is_active ? 'Turn off' : 'Turn on'}
                         </button>
+                        <Link className="cp-btn cp-btn-ghost" href={`/coin-sellers/history?seller=${r.user.id}`}>
+                          History
+                        </Link>
                         <button className="cp-btn cp-btn-soft" onClick={() => openEdit(r)}>
                           Edit
                         </button>

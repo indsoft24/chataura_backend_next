@@ -84,3 +84,68 @@ export function splitPackagesForViewer<T extends { audience: string }>(
     sellerPackages: isSeller ? pkgs.filter((p) => isWholesaleAudience(p.audience)) : [],
   };
 }
+
+// ── Seller history: what a seller bought / got and what they handed out ──
+
+/** Ledger types that make up a seller's coin business. */
+export const SELLER_HISTORY_TYPES = ['RECHARGE', 'ADMIN_CREDIT', 'ADMIN_DEBIT', 'SELLER_TRANSFER', 'SVIP_SELLER_GIFT'] as const;
+
+export type SellerHistoryKind = 'purchase' | 'admin_credit' | 'admin_debit' | 'transfer_out' | 'transfer_in' | 'svip_gift';
+
+export function sellerHistoryKind(type: string, coinAmount: bigint): SellerHistoryKind {
+  switch (type) {
+    case 'RECHARGE':
+      return 'purchase';
+    case 'ADMIN_CREDIT':
+      return 'admin_credit';
+    case 'ADMIN_DEBIT':
+      return 'admin_debit';
+    case 'SVIP_SELLER_GIFT':
+      return 'svip_gift';
+    default:
+      return coinAmount < 0n ? 'transfer_out' : 'transfer_in';
+  }
+}
+
+/** History filter → which ledger types and which sign. */
+export function sellerHistoryFilter(kind: unknown): { types: string[]; sign?: 'in' | 'out' } {
+  switch (String(kind ?? '')) {
+    case 'in':
+      return { types: [...SELLER_HISTORY_TYPES], sign: 'in' };
+    case 'out':
+      return { types: [...SELLER_HISTORY_TYPES], sign: 'out' };
+    case 'purchase':
+      return { types: ['RECHARGE'] };
+    case 'admin':
+      return { types: ['ADMIN_CREDIT', 'ADMIN_DEBIT'] };
+    case 'transfer':
+      return { types: ['SELLER_TRANSFER'], sign: 'out' };
+    case 'svip':
+      return { types: ['SVIP_SELLER_GIFT'] };
+    default:
+      return { types: [...SELLER_HISTORY_TYPES] };
+  }
+}
+
+export const SALE_CURRENCIES = ['INR', 'BDT', 'AED', 'USD', 'PKR', 'NPR', 'SAR'] as const;
+
+/**
+ * Money the seller says they got for a transfer (optional). Returns null when not given;
+ * throws a readable message when it is given but wrong.
+ */
+export function normalizeSalePrice(amount: unknown, currency: unknown): { amount: number; currency: string } | null {
+  if (amount === undefined || amount === null || String(amount).trim() === '') return null;
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0 || n > 100_000_000) throw new Error('Money received must be a positive amount');
+  const c = String(currency ?? 'INR').trim().toUpperCase();
+  if (!(SALE_CURRENCIES as readonly string[]).includes(c)) throw new Error(`Currency must be one of ${SALE_CURRENCIES.join(', ')}`);
+  return { amount: Math.round(n * 100) / 100, currency: c };
+}
+
+/** "2026-12-01" → that day's start in IST (UTC instant). Invalid → null. */
+export function istDayStart(day: unknown): Date | null {
+  const s = String(day ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00+05:30`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}

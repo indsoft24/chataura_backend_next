@@ -1,5 +1,9 @@
 import {
   DEFAULT_COIN_SELLER_TEMPLATE,
+  istDayStart,
+  normalizeSalePrice,
+  sellerHistoryFilter,
+  sellerHistoryKind,
   isWholesaleAudience,
   normalizeCountries,
   normalizeWhatsappNumber,
@@ -89,5 +93,35 @@ describe('splitPackagesForViewer', () => {
     expect(isWholesaleAudience('coin_seller')).toBe(true);
     expect(isWholesaleAudience('user')).toBe(false);
     expect(isWholesaleAudience(null)).toBe(false);
+  });
+});
+
+describe('seller history rules', () => {
+  it('maps ledger rows to kinds', () => {
+    expect(sellerHistoryKind('RECHARGE', 100n)).toBe('purchase');
+    expect(sellerHistoryKind('SELLER_TRANSFER', -5n)).toBe('transfer_out');
+    expect(sellerHistoryKind('SELLER_TRANSFER', 5n)).toBe('transfer_in');
+    expect(sellerHistoryKind('SVIP_SELLER_GIFT', -5n)).toBe('svip_gift');
+    expect(sellerHistoryKind('ADMIN_CREDIT', 5n)).toBe('admin_credit');
+  });
+
+  it('filters', () => {
+    expect(sellerHistoryFilter('transfer')).toEqual({ types: ['SELLER_TRANSFER'], sign: 'out' });
+    expect(sellerHistoryFilter('in').sign).toBe('in');
+    expect(sellerHistoryFilter('junk').types).toContain('SVIP_SELLER_GIFT');
+  });
+
+  it('sale price is optional and validated', () => {
+    expect(normalizeSalePrice(undefined, 'INR')).toBeNull();
+    expect(normalizeSalePrice('', 'INR')).toBeNull();
+    expect(normalizeSalePrice('499.999', 'bdt')).toEqual({ amount: 500, currency: 'BDT' });
+    expect(normalizeSalePrice(100, undefined)).toEqual({ amount: 100, currency: 'INR' });
+    expect(() => normalizeSalePrice(-1, 'INR')).toThrow();
+    expect(() => normalizeSalePrice(10, 'XYZ')).toThrow();
+  });
+
+  it('IST day start', () => {
+    expect(istDayStart('2026-12-01')?.toISOString()).toBe('2026-11-30T18:30:00.000Z');
+    expect(istDayStart('1/12/2026')).toBeNull();
   });
 });

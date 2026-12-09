@@ -104,9 +104,17 @@ export class WalletController {
       receiver_id: number | string;
       coin_amount: number | string;
       note?: string;
+      price_amount?: number | string;
+      price_currency?: string;
     },
   ) {
     return this.wallet.transfer(user.id, body);
+  }
+
+  /** Coin seller: own history (bought, got from admin, transferred, SVIP given) + totals. */
+  @Get('wallet/seller/history')
+  sellerHistory(@CurrentUser() user: AuthUser, @Query() q: Record<string, string>) {
+    return this.coinSellers.historyForSeller(user.id, q);
   }
 
   @Throttle({ default: { limit: 5, ttl: seconds(60) } })

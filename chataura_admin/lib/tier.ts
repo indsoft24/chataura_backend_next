@@ -46,6 +46,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/transactions': 'ceo',
   '/packages': 'ceo',
   '/coin-sellers': 'ceo',
+  '/coin-sellers/history': 'ceo',
   '/staff-commissions': 'ceo',
   '/party-bonuses': 'ceo',
   '/staff': 'manager',

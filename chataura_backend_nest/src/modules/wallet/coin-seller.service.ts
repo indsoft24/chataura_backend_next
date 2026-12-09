@@ -8,10 +8,43 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { presenceFields } from '../../common/presence/online-status';
 import {
+  istDayStart,
   normalizeCountries,
   normalizeWhatsappNumber,
   readCoinSellerTemplate,
+  sellerHistoryFilter,
+  sellerHistoryKind,
 } from './coin-seller.rules';
+
+export type SellerHistoryQuery = {
+  page?: unknown;
+  limit?: unknown;
+  kind?: unknown;
+  from?: unknown;
+  to?: unknown;
+  /** The other side of a transfer: display id or account id. */
+  user?: unknown;
+};
+
+type HistoryRow = {
+  id: bigint;
+  type: string;
+  title: string | null;
+  coin_amount: bigint;
+  balance_after: bigint | null;
+  meta: Record<string, unknown> | null;
+  created_at: Date;
+  paid_minor: number | null;
+  paid_currency: string | null;
+};
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function metaId(meta: Record<string, unknown> | null, key: string): bigint | null {
+  const v = meta?.[key];
+  if (v === undefined || v === null || !/^\d+$/.test(String(v))) return null;
+  return BigInt(String(v));
+}
 
 /** Only real, active sellers are ever shown — a demoted/banned/deleted seller disappears. */
 const LIVE_SELLER: Prisma.UserWhereInput = {
@@ -198,5 +231,187 @@ export class CoinSellerService {
       ),
     );
     return this.adminList();
+  }
+
+  // ── Seller history (app: own; admin: any seller) ──
+
+  /** App: the signed-in seller's own history. */
+  async historyForSeller(sellerId: bigint, q: SellerHistoryQuery) {
+    const me = await this.prisma.user.findUnique({ where: { id: sellerId }, select: { role: true } });
+    if (me?.role !== 'seller') throw new BadRequestException('Only coin sellers have a seller history');
+    return this.history(sellerId, q);
+  }
+
+  /** Admin: any account's seller history (also works after the seller role was removed). */
+  async adminHistory(sellerId: bigint, q: SellerHistoryQuery) {
+    return this.history(sellerId, q);
+  }
+
+  /** Admin seller picker: every account with the seller role, plus their balance. */
+  async adminSellerAccounts() {
+    const users = await this.prisma.user.findMany({
+      where: { role: 'seller', deletedAt: null },
+      orderBy: { id: 'asc' },
+      take: 500,
+      select: { id: true, displayId: true, name: true, displayName: true, avatarUrl: true, walletBalance: true, accountStatus: true, isSuspended: true },
+    });
+    return {
+      sellers: users.map((u) => ({
+        id: Number(u.id),
+        display_id: u.displayId,
+        name: u.displayName ?? u.name,
+        avatar_url: u.avatarUrl,
+        coin_balance: Number(u.walletBalance),
+        active: u.accountStatus === 'active' && !u.isSuspended,
+      })),
+    };
+  }
+
+  private async history(sellerId: bigint, q: SellerHistoryQuery) {
+    const seller = await this.prisma.user.findUnique({
+      where: { id: sellerId },
+      select: { id: true, displayId: true, name: true, displayName: true, avatarUrl: true, role: true, walletBalance: true },
+    });
+    if (!seller) throw new NotFoundException('User not found');
+
+    const limit = Math.min(Math.max(Math.floor(Number(q.limit) || 30), 1), 100);
+    const page = Math.max(Math.floor(Number(q.page) || 1), 1);
+    const { types, sign } = sellerHistoryFilter(q.kind);
+    const from = istDayStart(q.from);
+    const toDay = istDayStart(q.to);
+    const to = toDay ? new Date(toDay.getTime() + ONE_DAY_MS) : null;
+
+    // The other side of a transfer, by display id or account id.
+    let other: bigint | null = null;
+    const term = String(q.user ?? '').trim();
+    if (term) {
+      const u = await this.prisma.user.findFirst({
+        where: /^\d+$/.test(term) ? { OR: [{ displayId: term }, { id: BigInt(term) }] } : { displayId: term },
+        select: { id: true },
+      });
+      other = u?.id ?? -1n; // unknown user: matches nothing
+    }
+
+    const conds: Prisma.Sql[] = [
+      Prisma.sql`t.user_id = ${sellerId}`,
+      Prisma.sql`t.type IN (${Prisma.join(types)})`,
+    ];
+    if (sign === 'in') conds.push(Prisma.sql`t.coin_amount > 0`);
+    if (sign === 'out') conds.push(Prisma.sql`t.coin_amount < 0`);
+    if (from) conds.push(Prisma.sql`t.created_at >= ${from}`);
+    if (to) conds.push(Prisma.sql`t.created_at < ${to}`);
+    if (other !== null) {
+      conds.push(Prisma.sql`COALESCE(t.meta->>'receiver_id', t.meta->>'sender_id') = ${other.toString()}`);
+    }
+    const where = Prisma.join(conds, ' AND ');
+
+    const [rows, totals, received, paid] = await Promise.all([
+      this.prisma.$queryRaw<HistoryRow[]>`
+        SELECT t.id, t.type, t.title, t.coin_amount, t.balance_after, t.meta, t.created_at,
+               p.amount_minor AS paid_minor, p.currency AS paid_currency
+        FROM coin_transactions t
+        LEFT JOIN coin_purchase_transactions p
+          ON t.type = 'RECHARGE' AND p.razorpay_payment_id = t.reference_id
+        WHERE ${where}
+        ORDER BY t.created_at DESC, t.id DESC
+        LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}`,
+      this.prisma.$queryRaw<{ type: string; incoming: boolean; coins: bigint; n: bigint }[]>`
+        SELECT t.type, (t.coin_amount > 0) AS incoming, SUM(t.coin_amount)::bigint AS coins, COUNT(*)::bigint AS n
+        FROM coin_transactions t WHERE ${where} GROUP BY 1, 2`,
+      this.prisma.$queryRaw<{ currency: string; amount: string; n: bigint }[]>`
+        SELECT t.meta->>'price_currency' AS currency, SUM((t.meta->>'price_amount')::numeric)::text AS amount, COUNT(*)::bigint AS n
+        FROM coin_transactions t
+        WHERE ${where} AND t.type = 'SELLER_TRANSFER' AND t.coin_amount < 0 AND t.meta ? 'price_amount'
+        GROUP BY 1`,
+      this.prisma.$queryRaw<{ currency: string; minor: bigint }[]>`
+        SELECT p.currency, SUM(p.amount_minor)::bigint AS minor
+        FROM coin_transactions t
+        JOIN coin_purchase_transactions p ON p.razorpay_payment_id = t.reference_id
+        WHERE ${where} AND t.type = 'RECHARGE'
+        GROUP BY 1`,
+    ]);
+
+    const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
+
+    // Names for the other side of each row.
+    const ids = new Set<bigint>();
+    for (const r of pageRows) {
+      const id = metaId(r.meta, 'receiver_id') ?? metaId(r.meta, 'sender_id') ?? metaId(r.meta, 'admin_id');
+      if (id !== null) ids.add(id);
+    }
+    const people = ids.size
+      ? await this.prisma.user.findMany({
+          where: { id: { in: [...ids] } },
+          select: { id: true, displayId: true, name: true, displayName: true, avatarUrl: true },
+        })
+      : [];
+    const byId = new Map(people.map((u) => [u.id.toString(), u]));
+
+    const sum = (type: string, incoming: boolean) =>
+      totals.filter((t) => t.type === type && t.incoming === incoming).reduce((a, t) => a + Number(t.coins), 0);
+    const count = (type: string, incoming: boolean) =>
+      totals.filter((t) => t.type === type && t.incoming === incoming).reduce((a, t) => a + Number(t.n), 0);
+    const pricedTransfers = received.reduce((a, r) => a + Number(r.n), 0);
+    const transfersOut = count('SELLER_TRANSFER', false);
+
+    return {
+      seller: {
+        id: Number(seller.id),
+        display_id: seller.displayId,
+        name: seller.displayName ?? seller.name,
+        avatar_url: seller.avatarUrl,
+        role: seller.role,
+        coin_balance: Number(seller.walletBalance),
+      },
+      summary: {
+        coins_bought: sum('RECHARGE', true),
+        purchases: count('RECHARGE', true),
+        coins_from_admin: sum('ADMIN_CREDIT', true),
+        coins_removed_by_admin: -sum('ADMIN_DEBIT', false),
+        coins_received: sum('SELLER_TRANSFER', true),
+        coins_transferred: -sum('SELLER_TRANSFER', false),
+        transfers: transfersOut,
+        coins_svip: -sum('SVIP_SELLER_GIFT', false),
+        svip_gifts: count('SVIP_SELLER_GIFT', false),
+        money_paid: paid.map((p) => ({ currency: p.currency, amount: Number(p.minor) / 100 })),
+        money_received: received.map((r) => ({ currency: r.currency, amount: Number(r.amount) })),
+        transfers_without_price: Math.max(transfersOut - pricedTransfers, 0),
+      },
+      items: pageRows.map((r) => {
+        const kind = sellerHistoryKind(r.type, r.coin_amount);
+        const otherId =
+          kind === 'admin_credit' || kind === 'admin_debit'
+            ? null
+            : metaId(r.meta, 'receiver_id') ?? metaId(r.meta, 'sender_id');
+        const u = otherId !== null ? byId.get(otherId.toString()) : undefined;
+        const meta = r.meta ?? {};
+        const price =
+          kind === 'purchase' && r.paid_minor !== null
+            ? { amount: r.paid_minor / 100, currency: r.paid_currency ?? 'INR' }
+            : meta.price_amount !== undefined
+              ? { amount: Number(meta.price_amount), currency: String(meta.price_currency ?? 'INR') }
+              : null;
+        return {
+          id: Number(r.id),
+          kind,
+          title: r.title,
+          coins: Number(r.coin_amount),
+          balance_after: r.balance_after !== null ? Number(r.balance_after) : null,
+          price,
+          svip_level: kind === 'svip_gift' && meta.level !== undefined ? Number(meta.level) : null,
+          note: typeof meta.note === 'string' ? meta.note : null,
+          user: u
+            ? { id: Number(u.id), display_id: u.displayId, name: u.displayName ?? u.name, avatar_url: u.avatarUrl }
+            : otherId !== null
+              ? { id: Number(otherId), display_id: null, name: 'Deleted user', avatar_url: null }
+              : null,
+          created_at: r.created_at.toISOString(),
+        };
+      }),
+      page,
+      limit,
+      has_more: hasMore,
+    };
   }
 }

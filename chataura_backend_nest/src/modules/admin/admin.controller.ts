@@ -97,6 +97,20 @@ export class AdminController {
     return this.coinSellers.adminList();
   }
 
+  /** Every account with the seller role, for the history page's picker. */
+  @MinTier('ceo')
+  @Get('coin-sellers/accounts')
+  coinSellerAccounts() {
+    return this.coinSellers.adminSellerAccounts();
+  }
+
+  /** One seller's history: bought, got from admin, transferred (with money received), SVIP given. */
+  @MinTier('ceo')
+  @Get('coin-sellers/history/:userId')
+  coinSellerHistory(@Param('userId') userId: string, @Query() q: Record<string, string>) {
+    return this.coinSellers.adminHistory(parseId(userId), q);
+  }
+
   @MinTier('ceo')
   @Post('coin-sellers')
   coinSellerCreate(@Body() body: Record<string, unknown>) {
