@@ -39,6 +39,7 @@ import { SlotModule } from './modules/slot/slot.module';
 import { LuckyFruitModule } from './modules/lucky-fruit/lucky-fruit.module';
 import { MusicalChairModule } from './modules/musical-chair/musical-chair.module';
 import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
+import { RechargeRewardModule } from './modules/recharge-reward/recharge-reward.module';
 
 @Module({
   imports: [
@@ -87,6 +88,7 @@ import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
     SlotModule,
     LuckyFruitModule,
     GoldMineModule,
+    RechargeRewardModule,
   ],
   controllers: [HealthController],
   providers: [
