@@ -81,7 +81,7 @@ export class AuthController {
     @Headers('x-device-id2') drmId?: string,
   ) {
     // the admin panel is a browser, not the app
-    if (client !== 'admin-panel') await this.integrity.check('login', itoken, inonce, ip, deviceId);
+    if (client !== 'admin-panel') await this.integrity.check('login', itoken, inonce, ip, deviceId, dto.email);
     return this.auth.login(
       dto,
       normalizeDeviceId(deviceId),
@@ -133,7 +133,8 @@ export class AuthController {
     @Headers('x-integrity-nonce') inonce?: string,
     @Headers('x-device-id2') drmId?: string,
   ) {
-    await this.integrity.check('google', itoken, inonce, ip, deviceId);
+    // Unverified claim, only to pick the allow-list; auth.google verifies the token itself.
+    await this.integrity.check('google', itoken, inonce, ip, deviceId, googleTokenEmail(dto.id_token));
     return this.auth.google(dto, normalizeDeviceId(deviceId), ip ?? null, normalizeDeviceId(drmId));
   }
 
@@ -224,5 +225,14 @@ export class AuthController {
     const { _raw, _status, ...body } = result as Record<string, unknown>;
     void _raw;
     return res.status(Number(_status ?? 200)).send(body);
+  }
+}
+
+function googleTokenEmail(idToken?: string): string | null {
+  try {
+    const part = String(idToken ?? '').split('.')[1];
+    return part ? (JSON.parse(Buffer.from(part, 'base64url').toString('utf8')).email ?? null) : null;
+  } catch {
+    return null;
   }
 }

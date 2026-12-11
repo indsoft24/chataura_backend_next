@@ -57,10 +57,25 @@ export class IntegrityService {
     return res.data.tokenPayloadExternal ?? {};
   }
 
+  /**
+   * Accounts that may sign in without Play proof (owner / client test APKs): PLAY_INTEGRITY_ALLOW_EMAILS, comma-separated.
+   * Safe to decide before sign-in: the password or the Google token is still checked afterwards.
+   */
+  private allowed(email?: string | null): boolean {
+    const e = (email ?? '').trim().toLowerCase();
+    if (!e) return false;
+    const list = (this.config.get<string>('PLAY_INTEGRITY_ALLOW_EMAILS', '') ?? '').split(',').map((s) => s.trim().toLowerCase());
+    return list.includes(e);
+  }
+
   /** Never throws in log mode. In enforce mode throws 403 unless the check passed. */
-  async check(endpoint: string, token?: string, nonce?: string, ip?: string | null, deviceId?: string | null): Promise<void> {
+  async check(endpoint: string, token?: string, nonce?: string, ip?: string | null, deviceId?: string | null, email?: string | null): Promise<void> {
     const mode = this.mode;
     if (mode === 'off') return;
+    if (this.allowed(email)) {
+      this.logger.log(`integrity ${JSON.stringify({ endpoint, ok: true, reason: 'allow_listed', mode, ip: ip ?? null, device: deviceId ?? null })}`);
+      return;
+    }
     let ok = false;
     let reason = 'missing';
     try {
