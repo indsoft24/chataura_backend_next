@@ -779,3 +779,23 @@ export function MediaSkeleton({ count = 8 }: { count?: number }) {
     </div>
   );
 }
+
+/** Tab state kept in the URL hash (#levels), so a refresh, the back button or a shared link opens the same tab. */
+export function useHashTab<T extends string>(tabs: readonly T[], fallback: T): [T, (t: T) => void] {
+  const [tab, setTabState] = useState<T>(fallback);
+  useEffect(() => {
+    const read = () => {
+      const h = location.hash.slice(1) as T;
+      setTabState(tabs.includes(h) ? h : fallback);
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const setTab = (t: T) => {
+    history.replaceState(null, '', `#${t}`);
+    setTabState(t);
+  };
+  return [tab, setTab];
+}

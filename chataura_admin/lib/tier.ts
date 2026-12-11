@@ -39,6 +39,14 @@ export function creatableTiers(actor: AdminTier): AdminTier[] {
  */
 export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/settings': 'superadmin',
+  '/feature-switches': 'superadmin',
+  '/daily-rewards': 'superadmin',
+  '/room-settings': 'superadmin',
+  '/app-update': 'superadmin',
+  '/battle': 'superadmin',
+  '/slot': 'superadmin',
+  '/lucky-fruit': 'superadmin',
+  '/musical-chair': 'superadmin',
   '/approvals': 'superadmin',
   '/svip': 'superadmin',
   '/gold-mine': 'superadmin',
@@ -51,6 +59,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/coin-sellers/history': 'ceo',
   '/cash-card': 'ceo',
   '/staff-commissions': 'ceo',
+  '/rates': 'ceo',
   '/party-bonuses': 'ceo',
   '/staff': 'manager',
   '/rockit': 'manager',

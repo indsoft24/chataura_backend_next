@@ -21,6 +21,7 @@ import {
   useConfirm,
   useToasts,
 } from '@/components/admin-ui';
+import { FrameTabs } from '@/app/components/FrameTabs';
 
 const ANIMATION_ACCEPT =
   '.svga,.json,.gif,.webp,.mp4,.webm,video/mp4,video/webm,image/gif,image/webp';
@@ -351,6 +352,7 @@ export default function FramesPage() {
         subtitle="Avatar store frames, role & VIP badges, and CP/BCP couple frames."
         actions={<button type="button" className="cp-btn cp-btn-accent cp-btn-lg" onClick={() => { setFormError(''); setDraft({ ...NEW_DRAFT }); }}>+ New frame</button>}
       />
+      <FrameTabs />
 
       <div className="cp-kpis fr-kpis">
         <Kpi label="Total frames" value={metrics.total} sub="All catalog entries" active={!hasActiveFilters} onClick={resetFilters} />

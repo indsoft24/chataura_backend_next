@@ -68,3 +68,13 @@ describe('admin: lucky gift minimum', () => {
     expect(await code(w.svc.updateGift(2n, { category: 'lucky' }))).toBe('ok');
   });
 });
+
+describe('admin settings: feature switch status', () => {
+  it('a missing key reads as off, a set key as on', async () => {
+    const off: any = (await world().svc.settings()).settings;
+    for (const k of ['svip_enabled', 'svip_promo_enabled', 'gold_mine_enabled', 'slot_enabled', 'battle_enabled', 'musical_chair_enabled', 'lucky_fruit_enabled'])
+      expect([k, off[k]]).toEqual([k, false]);
+    const on: any = (await world({ svip_enabled: true, gold_mine_enabled: true, slot_enabled: true, battle_enabled: true, musical_chair_enabled: true, lucky_fruit_enabled: true }).svc.settings()).settings;
+    expect([on.svip_enabled, on.gold_mine_enabled, on.slot_enabled, on.battle_enabled, on.musical_chair_enabled, on.lucky_fruit_enabled]).toEqual([true, true, true, true, true, true]);
+  });
+});

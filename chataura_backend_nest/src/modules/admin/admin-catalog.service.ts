@@ -27,10 +27,19 @@ import { allocateGiftKey, isUniqueViolation } from '../../common/utils/gift-key'
 import { extractVideoPoster } from '../../common/utils/video-poster';
 import { moveUploadToR2 } from '../../common/utils/move-upload';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { readSvipSettings } from '../svip/svip.config';
+import { GOLD_MINE_ENABLED_KEY } from '../gold-mine/gold-mine.rules';
+import { readSlotSettings } from '../slot/slot.rules';
+import { readBattleSettings } from '../battle/battle.rules';
+import { MCHAIR_ENABLED_KEY } from '../musical-chair/musical-chair.rules';
+import { readSettings as readLuckyFruitSettings } from '../lucky-fruit/lucky-fruit.rules';
 import {
   LUCKY_REBATE_DEFAULT_MAX_PCT,
   LUCKY_REBATE_DEFAULT_MIN_PCT,
 } from '../wallet/ledger.service';
+import { rechargeRewardSettings } from '../recharge-reward/recharge-reward.rules';
+import { rechargeLevelSettings } from '../recharge-level/recharge-level.rules';
+import { cashCardSettings } from '../cash-card/cash-card.rules';
 import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 
 function blankToNull(value: string | null | undefined): string | null {
@@ -50,6 +59,8 @@ function looksLikeAnimationUrl(url?: string | null): boolean {
     path.endsWith('.gif')
   );
 }
+
+const on = (v: unknown) => v === true || v === 'true' || v === 1 || v === '1';
 
 @Injectable()
 export class AdminCatalogService {
@@ -1109,6 +1120,17 @@ export class AdminCatalogService {
         room_gift_banner_duration_small_ms: extra.room_gift_banner_duration_small_ms ?? 3000,
         room_gift_banner_duration_big_ms: extra.room_gift_banner_duration_big_ms ?? 6000,
         room_video_enabled: extra.room_video_enabled !== false,
+        // Read-only here: these switches are changed on each feature's own page (they set dates / need prices first).
+        svip_enabled: readSvipSettings(extra).enabled,
+        svip_promo_enabled: readSvipSettings(extra).promoEnabled,
+        gold_mine_enabled: on(extra[GOLD_MINE_ENABLED_KEY]),
+        slot_enabled: readSlotSettings(extra).enabled,
+        battle_enabled: readBattleSettings(extra).enabled,
+        musical_chair_enabled: on(extra[MCHAIR_ENABLED_KEY]),
+        lucky_fruit_enabled: readLuckyFruitSettings(extra).enabled,
+        recharge_reward_enabled: rechargeRewardSettings(extra).enabled,
+        recharge_level_enabled: rechargeLevelSettings(extra).enabled,
+        cash_card_enabled: cashCardSettings(extra).enabled,
         [ROOM_MEMBER_TIMEOUT_KEY]: readMemberTimeoutSeconds(extra),
         ...hostPaySettingsForApi(extra),
         ...roomRewardSettingsForApi(readRoomRewardSettings(extra)),

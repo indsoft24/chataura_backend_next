@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
-import { EmptyRow, Field, Kpi, Modal, PageHeader, Pager, Section, SkeletonRows, Switch, Tabs, useConfirm } from '@/components/admin-ui';
+import { EmptyRow, Field, Kpi, Modal, PageHeader, Pager, Section, SkeletonRows, Switch, Tabs, useConfirm, useHashTab } from '@/components/admin-ui';
 
 /**
  * SVIP — monthly status earned by real-money recharge (a rupee amount per level, counted over a rolling
@@ -102,7 +102,7 @@ const STATUS_TONE: Record<Member['status'], string> = { active: 'green', grace: 
 
 export default function SvipPage() {
   const { token } = useAdminAuth();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useHashTab<Tab>(['overview', 'levels', 'members', 'sellers', 'gifts'], 'overview');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const { confirm, confirmNode } = useConfirm();
 
@@ -123,7 +123,7 @@ export default function SvipPage() {
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: 'overview', label: 'Overview' },
+            { value: 'overview', label: 'Settings & overview' },
             { value: 'levels', label: 'Levels' },
             { value: 'members', label: 'Members' },
             { value: 'sellers', label: 'Coin sellers' },

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { PageHeader, errorText, useConfirm, useToasts } from '@/components/admin-ui';
+import { FrameTabs } from '@/app/components/FrameTabs';
 
 type PFrame = { id: number; name: string; is_active: boolean; image_url: string | null; animation_url: string | null; holders: number };
 type Holder = { user_id: string; display_id: string | null; name: string | null; avatar_url: string | null; given_at: string; expires_at: string | null; expired: boolean };
@@ -92,6 +93,7 @@ export default function PrivateFramesPage() {
         title="Private Frames"
         subtitle="A private frame can be used only by the members you give it to. Make the frame on the Frames page with category “private”, then give it here. Leave days empty for no end date."
       />
+      <FrameTabs />
 
       <section className="cp-card">
         {frames.length === 0 ? (

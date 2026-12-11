@@ -67,7 +67,7 @@ export default function PartyBonusesPage() {
 
   return (
     <main className="cp-page">
-      <PageHeader title="Party Room Bonuses" subtitle="Lucky Spin bet and how fast users earn XP from spending coins." />
+      <PageHeader title="Lucky Spin & XP" subtitle="The Lucky Spin bet, and how fast users earn XP when they spend coins." />
 
       {loading ? (
         <div className="cp-skeleton is-card" style={{ maxWidth: 560 }} />

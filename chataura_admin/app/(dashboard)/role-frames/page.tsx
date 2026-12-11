@@ -6,6 +6,7 @@ import { useAdminAuth } from '@/hooks/useAdminAuth';
 import FileUploadInput from '@/app/components/FileUploadInput';
 import MediaThumb, { compositeForAnimation } from '@/app/components/MediaThumb';
 import { Field, MediaCard, MediaSkeleton, Modal, PageHeader, SearchBox, Switch, Tabs, errorText, useConfirm, useToasts } from '@/components/admin-ui';
+import { FrameTabs } from '@/app/components/FrameTabs';
 
 const ANIMATION_ACCEPT =
   '.svga,.json,.gif,.webp,.mp4,.webm,video/mp4,video/webm,image/gif,image/webp';
@@ -167,6 +168,7 @@ export default function RoleFramesPage() {
         subtitle="Prestige frames reserved for Admins, CEOs, Managers and Coin Sellers."
         actions={<button type="button" className="cp-btn cp-btn-accent cp-btn-lg" onClick={() => { setFormError(''); setDraft({ ...NEW_DRAFT }); }}>+ New role frame</button>}
       />
+      <FrameTabs />
 
       <section className="cp-card">
         <Tabs value={role} onChange={setRole} tabs={[{ value: '', label: 'All', count: frames.length }, ...ROLE_KEYS.map((r) => ({ value: r.value, label: r.label, count: counts[r.value] ?? 0 }))]} />
