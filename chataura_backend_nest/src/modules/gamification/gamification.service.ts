@@ -619,6 +619,8 @@ export class GamificationService {
       this.entryBarConfig(),
     ]);
     const until = new Map(owned.map((o) => [o.entryBarId, o.expiresAt]));
+    // Cheap renew only for a bar the user paid for, not one a recharge reward gave free.
+    const paid = new Set(owned.filter((o) => o.coinsPaid > 0n).map((o) => o.entryBarId));
     const now = new Date();
     const bars = await this.prisma.entryBar.findMany({
       where: { isActive: true },
@@ -627,7 +629,7 @@ export class GamificationService {
     const items = bars.map((b) => {
       const media = entryBarMedia(b);
       const paidUntil = until.get(b.id) ?? null;
-      const offer = entryBarOffer(b, user.level, paidUntil, settings, now);
+      const offer = entryBarOffer(b, user.level, paid.has(b.id) ? paidUntil : null, settings, now);
       return {
         ...media,
         // Older apps show `image_url` only; keep the poster there.
@@ -741,7 +743,9 @@ export class GamificationService {
       const owned = await tx.userEntryBar.findUnique({
         where: { userId_entryBarId: { userId, entryBarId } },
       });
-      const offer = entryBarOffer(bar, user.level, owned?.expiresAt ?? null, settings, new Date());
+      const now = new Date();
+      const paid = owned && owned.coinsPaid > 0n ? owned.expiresAt : null;
+      const offer = entryBarOffer(bar, user.level, paid, settings, now);
       if (offer.action === null) {
         throw new BadRequestException({
           success: false,
@@ -756,6 +760,10 @@ export class GamificationService {
           success: false,
           error: { code: 'STATE_CHANGED', message: 'This entry bar changed, please check and try again' },
         });
+      }
+      // Free days from a recharge reward still running: the bought period starts after them.
+      if (offer.action === 'buy' && owned && owned.expiresAt > now) {
+        offer.newExpiry = new Date(owned.expiresAt.getTime() + settings.periodDays * 86_400_000);
       }
       // The counter makes every buy / renew its own ledger reference (a replay never charges twice).
       const referenceId = `entry_bar:${bar.id}:${owned ? owned.renewCount + 1 : 0}`;
