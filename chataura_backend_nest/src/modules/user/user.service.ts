@@ -795,6 +795,11 @@ export class UserService {
       !isFollowing &&
       viewerId !== resolvedTargetId;
 
+    const currentRoom =
+      viewerId && viewerId !== resolvedTargetId && !isBlocked && !hasBlockedMe
+        ? await this.currentRoomFor(resolvedTargetId)
+        : null;
+
     return {
       ...(viewerId === resolvedTargetId
         ? userForApi(user, user.selectedFrame, user.selectedRoleFrame)
@@ -817,6 +822,42 @@ export class UserService {
       private_profile_limited: privateLimited,
       is_private: user.isPrivate || user.privateAccount,
       worn_medals: medals,
+      current_room: currentRoom,
+      is_in_room: !!currentRoom,
+    };
+  }
+
+  /** The live room this user sits in now (for the profile "Join room" card), or null. */
+  private async currentRoomFor(userId: bigint) {
+    const member = await this.prisma.roomMember.findFirst({
+      where: { userId, isActive: true, room: { isLive: true } },
+      orderBy: { joinedAt: 'desc' },
+      select: {
+        room: {
+          select: {
+            id: true,
+            displayId: true,
+            title: true,
+            coverImageUrl: true,
+            isPrivate: true,
+            owner: { select: { avatarUrl: true } },
+          },
+        },
+      },
+    });
+    if (!member) return null;
+    const r = member.room;
+    const onlineCount = await this.prisma.roomMember.count({
+      where: { roomId: r.id, isActive: true },
+    });
+    return {
+      id: r.id,
+      display_id: r.displayId,
+      name: r.title,
+      // Same picture the room list shows: owner avatar first, then the room cover.
+      cover_image_url: r.owner.avatarUrl || r.coverImageUrl,
+      requires_password: r.isPrivate,
+      online_count: onlineCount,
     };
   }
 
