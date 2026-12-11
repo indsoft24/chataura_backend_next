@@ -23,6 +23,8 @@ export const LEDGER_REWARD_TYPES: Record<
   ROOM_REWARD: { category: 'rooms', title: 'Room level reward' },
   PARTY_TIER: { category: 'rooms', title: 'Party room stay bonus' },
   PARTY_GEMS: { category: 'rooms', title: 'Party room stay bonus' },
+  HOST_HOURLY: { category: 'rooms', title: 'Room host hourly pay' },
+  HOST_HOURLY_GEMS: { category: 'rooms', title: 'Room host hourly pay' },
   SPIN_WIN: { category: 'bonuses', title: 'Daily spin win' },
   BONUS_ADMOB: { category: 'bonuses', title: 'Ad reward' },
   BONUS_GAME: { category: 'bonuses', title: 'Game bonus' },

@@ -1060,7 +1060,8 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
         data: { hostLastHeartbeatAt: new Date(), lastActivityAt: new Date() },
       });
     }
-    const presence = await this.presence.heartbeat(userId, room.id);
+    // Host hourly pay only while the server still counts the host as in the room.
+    const presence = await this.presence.heartbeat(userId, room.id, room.hostId === userId && memberActive !== false);
     void this.online.touch(userId);
     const agency = await this.enrichRoomAgencyFields(room.id, room.ownerId);
     return {
