@@ -14,6 +14,7 @@ import { periodKey } from '../relationship/relationship-period';
 import { eligibleFrames, type FrameSource } from './frame-eligibility';
 import {
   canWearEntryBar,
+  ENTRY_BAR_FOREVER,
   ENTRY_BAR_ORDER,
   entryBarMedia,
   entryBarOffer,
@@ -641,7 +642,8 @@ export class GamificationService {
         ),
         is_selected: user.selectedEntryBarId === b.id,
         coin_cost: Number(b.coinCost),
-        owned_until: paidUntil ? paidUntil.toISOString() : null,
+        // A bar given for good (recharge level) has no end to show.
+        owned_until: paidUntil && paidUntil < ENTRY_BAR_FOREVER ? paidUntil.toISOString() : null,
         // What the Buy / Renew button does now and what it costs; null = nothing to buy.
         purchase:
           offer.action === null

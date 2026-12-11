@@ -25,6 +25,7 @@ const MENU_GROUPS = [
       { name: 'SVIP', href: '/svip' },
       { name: 'SVIP 3 review', href: '/svip-review' },
       { name: 'Gold Mine', href: '/gold-mine' },
+      { name: 'Recharge Levels', href: '/recharge-levels' },
       { name: 'Musical Chair', href: '/musical-chair' },
       { name: 'Battle', href: '/battle' },
       { name: 'Lucky Slots', href: '/slot' },
