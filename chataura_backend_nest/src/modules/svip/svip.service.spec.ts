@@ -384,6 +384,19 @@ describe('SvipService renewals', () => {
     expect(w.member.periodEndsAt.getTime()).toBe(end.getTime() + 30 * DAY);
   });
 
+  it('after grace SVIP 2 steps down to SVIP 1 for a fresh period, then SVIP 1 ends', async () => {
+    const w = makeWorld({ wallet: 0n });
+    await w.activate(2);
+    w.setPeriodEnd(new Date(Date.now() - (GRACE + 1) * DAY));
+    expect(await w.svc.renewOne(USER, new Date(), false)).toBe('stepped_down');
+    expect(w.member).toMatchObject({ level: 1, status: 'active' });
+    expect(w.member.periodEndsAt.getTime()).toBeGreaterThan(Date.now() + 29 * DAY);
+    expect(await w.svc.levelOf(USER)).toBe(1);
+    w.setPeriodEnd(new Date(Date.now() - (GRACE + 1) * DAY));
+    expect(await w.svc.renewOne(USER, new Date(), false)).toBe('expired');
+    expect(await w.svc.levelOf(USER)).toBe(0);
+  });
+
   it('after the grace days the sweep ends it and a new recharge unlocks it again', async () => {
     const w = makeWorld({ wallet: 6_000_000n });
     await w.activate(1);

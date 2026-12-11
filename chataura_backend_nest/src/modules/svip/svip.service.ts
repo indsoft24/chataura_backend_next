@@ -23,6 +23,7 @@ import {
   creditOf,
   graceEndsAt,
   graceFor,
+  stepDownLevel,
   inRenewWindow,
   maintenanceFee,
   planGift,
@@ -317,6 +318,10 @@ export class SvipService {
     if (!settings.enabled) return false;
     let changed = false;
     const notes: Array<{ title: string; body: string }> = [];
+    // Past grace but not yet swept: step down / end first, so credit is never spent on a stale level.
+    const cur = await this.prisma.userSvip.findUnique({ where: { userId } });
+    if (cur && cur.status !== 'expired' && svipStatus(cur, new Date(), settings.graceDays) === 'expired')
+      await this.renewOne(userId, new Date(), false);
 
     await this.prisma.$transaction(async (tx) => {
       await this.lockMember(tx, userId);
@@ -600,7 +605,7 @@ export class SvipService {
     userId: bigint,
     now: Date,
     manual: boolean,
-  ): Promise<'renewed' | 'insufficient' | 'expired' | 'not_due' | 'recharge_only' | 'none'> {
+  ): Promise<'renewed' | 'insufficient' | 'expired' | 'stepped_down' | 'not_due' | 'recharge_only' | 'none'> {
     const { settings, levels } = await this.config();
     let notify: { title: string; body: string } | null = null;
 
@@ -618,6 +623,21 @@ export class SvipService {
       )
         return 'not_due' as const;
       if (status === 'expired' || status === 'none') {
+        const lower = m.status !== 'expired' ? stepDownLevel(m, levels) : 0;
+        if (lower > 0) {
+          // Step down: the next lower level for a fresh period. Renewing it is the usual maintenance fee.
+          const periodEndsAt = addDays(now, settings.periodDays);
+          await tx.userSvip.update({
+            where: { userId },
+            data: { level: lower, status: 'active', periodStartsAt: now, periodEndsAt, lastChargeAttemptAt: null },
+          });
+          await this.grantItems(tx, userId, lower, graceEndsAt(periodEndsAt, settings.graceDays), true);
+          notify = {
+            title: `SVIP ${m.level} ended`,
+            body: `You now have SVIP ${lower} for ${settings.periodDays} days.`,
+          };
+          return 'stepped_down' as const;
+        }
         if (m.status !== 'expired') {
           await tx.userSvip.update({
             where: { userId },

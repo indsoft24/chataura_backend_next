@@ -56,6 +56,15 @@ export function graceFor(m: { source?: string } | null, graceDays: number): numb
   return m?.source === 'promo' ? 0 : graceDays;
 }
 
+/**
+ * Past grace, SVIP steps down one level (SVIP 3 -> 2 -> 1 -> none), each lower level for a fresh period.
+ * Returns the next lower level that exists in the level table, or 0 = membership ends. Promo SVIP just ends.
+ */
+export function stepDownLevel(m: { level: number; source?: string }, levels: Array<{ level: number }>): number {
+  if (m.source === 'promo') return 0;
+  return Math.max(0, ...levels.map((l) => l.level).filter((l) => l >= 1 && l < m.level));
+}
+
 /** Gifted (admin / seller) and promo SVIP renews by recharge only: the coin fee would make it free. */
 export function renewsByRechargeOnly(m: { source?: string } | null): boolean {
   return !!m && !!m.source && m.source !== 'recharge';

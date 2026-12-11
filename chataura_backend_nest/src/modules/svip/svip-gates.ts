@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { svipFullLevelOf } from './svip-chrome';
+import { svipFullLevelOf, svipLevelOf } from './svip-chrome';
 import { SVIP_EXTRAS_LEVEL, extrasActive } from './svip-extras.rules';
 
 /** Lowest SVIP level that unlocks the functional privileges (pictures, visitors, profile background). */
@@ -34,15 +34,20 @@ export async function svipLevelFor(tx: Tx, userId: bigint): Promise<number> {
   return svipFullLevelOf(await tx.userSvip.findUnique({ where: { userId } }));
 }
 
-/** 403 SVIP_REQUIRED unless the user holds at least `required`. Server-side gate for every privilege. */
+/**
+ * 403 SVIP_REQUIRED unless the user holds at least `required`. Server-side gate for every privilege.
+ * `graceOk`: the level still counts in grace (SVIP gifts), like the title / frame / entrance.
+ */
 export async function assertSvipLevel(
   tx: Tx,
   userId: bigint,
   required: number,
   what: string,
+  graceOk = false,
 ) {
   if (required <= 0) return;
-  if ((await svipLevelFor(tx, userId)) >= required) return;
+  const m = await tx.userSvip.findUnique({ where: { userId } });
+  if ((graceOk ? svipLevelOf(m) : svipFullLevelOf(m)) >= required) return;
   throw new ForbiddenException({
     success: false,
     error: {

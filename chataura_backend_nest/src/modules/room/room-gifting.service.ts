@@ -216,7 +216,7 @@ export class RoomGiftingService {
     const room = await this.findRoom(id);
     const quantity = giftQuantity(body.quantity);
     const gift = await this.resolveGift(body);
-    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift');
+    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift', true);
     const receiverId = BigInt(body.receiver_id);
     await this.requireActiveMember(room.id, senderId);
     const seated = await this.prisma.seat.findFirst({
@@ -484,7 +484,7 @@ export class RoomGiftingService {
     const room = await this.findRoom(body.room_id);
     const quantity = giftQuantity(body.quantity);
     const gift = await this.resolveGift(body);
-    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift');
+    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift', true);
 
     await this.requireActiveMember(room.id, senderId);
 

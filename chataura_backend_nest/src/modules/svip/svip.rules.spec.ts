@@ -10,6 +10,7 @@ import {
   planUnlock,
   renewsByRechargeOnly,
   svipMonth,
+  stepDownLevel,
   svipStatus,
   takeCredit,
   validateLevelTable,
@@ -206,5 +207,17 @@ describe('daily coins', () => {
   it('IST day rolls at 18:30 UTC', () => {
     expect(svipDay(new Date('2026-11-20T18:29:00Z'))).toBe('2026-11-20');
     expect(svipDay(new Date('2026-11-20T18:31:00Z'))).toBe('2026-11-21');
+  });
+});
+
+describe('stepDownLevel', () => {
+  it('drops one level at a time, then ends', () => {
+    expect(stepDownLevel({ level: 3, source: 'recharge' }, levels)).toBe(2);
+    expect(stepDownLevel({ level: 2, source: 'admin' }, levels)).toBe(1);
+    expect(stepDownLevel({ level: 1, source: 'recharge' }, levels)).toBe(0);
+  });
+  it('skips a missing level and ends promo at once', () => {
+    expect(stepDownLevel({ level: 3 }, [{ level: 1 }, { level: 3 }])).toBe(1);
+    expect(stepDownLevel({ level: 1, source: 'promo' }, levels)).toBe(0);
   });
 });
