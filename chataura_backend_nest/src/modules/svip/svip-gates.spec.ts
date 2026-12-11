@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { assertKickable, boostXp } from './svip-gates';
+import { assertKickable, assertSvipLevel, boostXp } from './svip-gates';
 
 const tx = (level: number | null): any => ({
   userSvip: {
@@ -32,5 +32,15 @@ describe('boostXp', () => {
     expect(boostXp(100, 1)).toBe(100);
     expect(boostXp(100, 0)).toBe(100);
     expect(boostXp(0, 2)).toBe(0);
+  });
+});
+
+describe('assertSvipLevel in grace', () => {
+  const grace: any = {
+    userSvip: { findUnique: async () => ({ level: 2, status: 'grace', periodEndsAt: new Date(Date.now() - 864e5) }) },
+  };
+  it('SVIP gifts still work in grace; other perks do not', async () => {
+    await expect(assertSvipLevel(grace, 1n, 2, 'send this gift', true)).resolves.toBeUndefined();
+    await expect(assertSvipLevel(grace, 1n, 1, 'send pictures')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

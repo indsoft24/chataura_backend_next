@@ -870,7 +870,7 @@ export class WalletService {
     }
 
     const gift = await resolveGiftForSend(this.prisma, body);
-    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift');
+    await assertSvipLevel(this.prisma, senderId, gift.requiredSvipLevel, 'send this gift', true);
     const receiverId = BigInt(body.receiver_id);
     const quantity = Math.min(Math.max(Number(body.quantity ?? 1), 1), 100);
     if (receiverId === senderId) {
