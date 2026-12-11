@@ -208,6 +208,12 @@ describe('Spin / bonuses / invite / calls stub (e2e)', () => {
           referral_milestone_enabled: true,
           referral_milestone_required_count: 2,
           referral_milestone_coins: 70,
+          referral_milestone_2_enabled: true,
+          referral_milestone_2_required_count: 3,
+          referral_milestone_2_coins: 90,
+          referral_milestone_3_enabled: true,
+          referral_milestone_3_required_count: 4,
+          referral_milestone_3_coins: 110,
         },
       },
     });
@@ -220,9 +226,14 @@ describe('Spin / bonuses / invite / calls stub (e2e)', () => {
       const milestone = await prisma.coinTransaction.findMany({
         where: { userId: BigInt(inviter.id), type: 'REFERRAL_MILESTONE' },
       });
-      expect(milestone).toHaveLength(1);
+      // 2-friend and 3-friend tasks paid once each; the 4-friend task not yet.
+      expect(milestone.map((t) => Number(t.coinAmount)).sort()).toEqual([70, 90]);
 
-      const info = parse<{ total_invited: number; total_earned_coins: number }>(
+      const info = parse<{
+        total_invited: number;
+        total_earned_coins: number;
+        referral_milestones: Array<{ required_count: number; claimed: boolean }>;
+      }>(
         (
           await app.inject({
             method: 'GET',
@@ -237,7 +248,12 @@ describe('Spin / bonuses / invite / calls stub (e2e)', () => {
       });
       expect(info.data?.total_invited).toBe(3);
       expect(info.data?.total_earned_coins).toBe(Number(paid._sum.coinAmount));
-      expect(info.data!.total_earned_coins).toBeGreaterThanOrEqual(70);
+      expect(info.data!.total_earned_coins).toBeGreaterThanOrEqual(160);
+      expect(info.data?.referral_milestones.map((m) => [m.required_count, m.claimed])).toEqual([
+        [2, true],
+        [3, true],
+        [4, false],
+      ]);
     } finally {
       await prisma.adminSetting.update({
         where: { id: 1 },

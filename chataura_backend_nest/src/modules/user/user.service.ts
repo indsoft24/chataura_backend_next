@@ -24,6 +24,7 @@ import {
 import {
   legacyBonusSection,
   resolveReferralMilestone,
+  resolveReferralMilestones,
   resolveReferralRewards,
 } from '../gamification/bonus-config.resolver';
 import { profileForApi, publicUserForApi, userForApi } from './user.serializer';
@@ -51,7 +52,11 @@ export class UserService {
       where: { invitedBy: userId },
     });
     const code = user.inviteCode ?? '';
-    const { milestone, rewards } = await this.referralConfig();
+    const { milestone, milestones, rewards } = await this.referralConfig();
+    const claimed = await this.prisma.bonusClaim.findMany({
+      where: { userId, referenceKey: { in: milestones.map((m) => m.key) } },
+      select: { referenceKey: true },
+    });
     return {
       invite_code: code,
       invite_link: `${PUBLIC_BASE}/invite/${code}`,
@@ -72,6 +77,13 @@ export class UserService {
         bonus_coins: milestone.coins,
         current_count: totalInvited,
       },
+      // All invite tasks (5 / 10 / 15); old apps read only referral_milestone above.
+      referral_milestones: milestones.map((m) => ({
+        enabled: m.enabled,
+        required_count: m.required_count,
+        bonus_coins: m.coins,
+        claimed: claimed.some((c) => c.referenceKey === m.key),
+      })),
     };
   }
 
@@ -81,16 +93,18 @@ export class UserService {
     const settings = await client.adminSetting.findUnique({ where: { id: 1 } });
     const admin = (settings?.extraSettings as Record<string, unknown>) ?? {};
     const legacy = legacyBonusSection(settings?.bonusConfig, 'referral_milestone');
+    const milestone = resolveReferralMilestone(
+      {
+        enabled: true,
+        required_count: 5,
+        coins: 100,
+        ...legacy,
+      } as { enabled: boolean; required_count: number; coins: number },
+      admin,
+    );
     return {
-      milestone: resolveReferralMilestone(
-        {
-          enabled: true,
-          required_count: 5,
-          coins: 100,
-          ...legacy,
-        } as { enabled: boolean; required_count: number; coins: number },
-        admin,
-      ),
+      milestone,
+      milestones: resolveReferralMilestones(milestone, admin),
       rewards: resolveReferralRewards(admin),
     };
   }
@@ -157,7 +171,7 @@ export class UserService {
    * transaction that set invitee.invitedBy; every credit is keyed, so retries never double-pay.
    */
   async payReferral(tx: Prisma.TransactionClient, inviteeId: bigint, referrerId: bigint) {
-    const { milestone, rewards } = await this.referralConfig(tx);
+    const { milestones, rewards } = await this.referralConfig(tx);
     const referee = rewards.referee_coins;
     const referrerAmt = rewards.referrer_coins;
     // Lock both rows in deterministic ascending ID order
@@ -190,33 +204,33 @@ export class UserService {
     }
 
     const invited = await tx.user.count({ where: { invitedBy: referrerId } });
-    if (milestone.enabled && invited >= milestone.required_count && milestone.coins > 0) {
-      const milestoneKey = 'referral_milestone';
+    // Each task (5 / 10 / 15 friends) pays once; a task turned on later pays at the next invite.
+    for (const m of milestones) {
+      if (!m.enabled || invited < m.required_count || m.coins <= 0) continue;
       const existing = await tx.bonusClaim.findFirst({
-        where: { userId: referrerId, referenceKey: milestoneKey },
+        where: { userId: referrerId, referenceKey: m.key },
       });
-      if (!existing) {
-        await tx.bonusClaim.create({
-          data: {
-            userId: referrerId,
-            kind: 'referral_milestone',
-            coins: milestone.coins,
-            referenceKey: milestoneKey,
-            meta: { source: 'referral', invited },
-          },
-        });
-        // Fresh lock: the per-friend credit above already moved this balance.
-        await this.ledger.creditCoins(
-          tx,
-          referrerId,
-          milestone.coins,
-          'REFERRAL_MILESTONE',
-          'Referral milestone',
-          milestoneKey,
-          null,
-          { source: 'referral', currency: 'coins', invited },
-        );
-      }
+      if (existing) continue;
+      await tx.bonusClaim.create({
+        data: {
+          userId: referrerId,
+          kind: 'referral_milestone',
+          coins: m.coins,
+          referenceKey: m.key,
+          meta: { source: 'referral', invited, required_count: m.required_count },
+        },
+      });
+      // Fresh lock: the per-friend credit above already moved this balance.
+      await this.ledger.creditCoins(
+        tx,
+        referrerId,
+        m.coins,
+        'REFERRAL_MILESTONE',
+        `Referral milestone (${m.required_count} friends)`,
+        m.key,
+        null,
+        { source: 'referral', currency: 'coins', invited, required_count: m.required_count },
+      );
     }
 
     return { invitee_coins: referee, referrer_coins: referrerAmt };

@@ -51,6 +51,25 @@ export function resolveReferralMilestone(
   };
 }
 
+/** Extra one-time invite tasks after the first milestone; off until the admin turns them on. */
+const EXTRA_REFERRAL_TIERS: Array<[number, number]> = [[2, 10], [3, 15]];
+
+/** All invite tasks (5 / 10 / 15 friends by default), each paid once under its own `key`. */
+export function resolveReferralMilestones(
+  first: { enabled: boolean; required_count: number; coins: number },
+  extra: Json,
+) {
+  return [
+    { ...first, key: 'referral_milestone' },
+    ...EXTRA_REFERRAL_TIERS.map(([n, count]) => ({
+      enabled: bool(extra[`referral_milestone_${n}_enabled`]) ?? false,
+      required_count: Math.max(num(extra[`referral_milestone_${n}_required_count`]) ?? count, 1),
+      coins: num(extra[`referral_milestone_${n}_coins`]) ?? 0,
+      key: `referral_milestone_${n}`,
+    })),
+  ];
+}
+
 export function resolveReferralRewards(extra: Json) {
   return {
     referrer_coins:

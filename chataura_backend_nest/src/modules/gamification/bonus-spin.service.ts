@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { GameHistoryService } from '../game-history/game-history.service';
 import { LedgerService, LockedUser } from '../wallet/ledger.service';
-import { resolveReferralMilestone, resolveReferralRewards } from './bonus-config.resolver';
+import { resolveReferralMilestone, resolveReferralMilestones, resolveReferralRewards } from './bonus-config.resolver';
 import { SPIN_MAX_COST, SPIN_MIN_COST, effectiveSpinCost, pickSpinPrize, prizesForCost } from './spin-prizes';
 import { cachedAdminSettings } from '../../common/cache/admin-settings-cache';
 
@@ -193,8 +193,9 @@ export class BonusSpinService {
     const [invited, milestoneClaim, activeSession, tierClaims] =
       await Promise.all([
         this.prisma.user.count({ where: { invitedBy: userId } }),
-        this.prisma.bonusClaim.findFirst({
-          where: { userId, referenceKey: 'referral_milestone' },
+        this.prisma.bonusClaim.findMany({
+          where: { userId, kind: 'referral_milestone' },
+          select: { referenceKey: true },
         }),
         this.prisma.userRoomPresenceSession.findFirst({
           where: { userId, isActive: true },
@@ -220,7 +221,7 @@ export class BonusSpinService {
       referral_milestone: {
         referral_count: invited,
         required_count: cfg.referral_milestone.required_count,
-        claimed: !!milestoneClaim,
+        claimed: milestoneClaim.some((c) => c.referenceKey === 'referral_milestone'),
         progress_percent: Math.min(
           100,
           Math.floor(
@@ -229,6 +230,11 @@ export class BonusSpinService {
           ),
         ),
       },
+      // Claimed flag per invite task, same order as config referral_milestones.
+      referral_milestones: cfg.referral_milestones.map((m) => ({
+        required_count: m.required_count,
+        claimed: milestoneClaim.some((c) => c.referenceKey === m.key),
+      })),
       party_room: {
         active_room_id: activeSession?.roomId ?? null,
         accumulated_seconds: activeSession?.accumulatedSeconds ?? 0,
@@ -640,6 +646,7 @@ export class BonusSpinService {
       daily_streak: dailyStreak,
       admob,
       referral_milestone: referralMilestone,
+      referral_milestones: resolveReferralMilestones(referralMilestone, extraJson),
       referral_rewards: referralRewards,
     };
 
