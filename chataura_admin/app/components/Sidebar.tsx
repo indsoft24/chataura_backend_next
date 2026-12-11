@@ -3,71 +3,117 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { FEATURE_SWITCHES, SETTINGS_PAGES } from '@/lib/settings-pages';
 import { AdminTier, PANEL, TIER_LABEL, canSeePage, panelAccepts, readTier } from '@/lib/tier';
 
-const MENU_GROUPS = [
+// keywords: extra words the search box matches, for settings that live inside a bigger page.
+type MenuItem = { name: string; href: string; keywords?: string };
+
+const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
   {
-    title: '',
+    title: 'HOME',
     items: [
       { name: 'Dashboard', href: '/' },
-      { name: 'Settings', href: '/settings' },
-      { name: 'Staff', href: '/staff' },
-      { name: 'Staff Approvals', href: '/approvals' },
-      { name: 'Staff Commissions', href: '/staff-commissions' },
-    ]
+      { name: 'Feature switches', href: '/feature-switches', keywords: 'on off enable disable turn' },
+    ],
   },
   {
-    title: 'BONUSES',
+    title: 'USERS & STAFF',
     items: [
-      { name: 'Party Room Bonuses', href: '/party-bonuses' },
-      { name: 'Rocket levels', href: '/rockit' },
-      { name: 'Room Reward Levels', href: '/room-rewards' },
-      { name: 'SVIP', href: '/svip' },
-      { name: 'SVIP 3 review', href: '/svip-review' },
-      { name: 'Gold Mine', href: '/gold-mine' },
-      { name: 'Musical Chair', href: '/musical-chair' },
-      { name: 'Battle', href: '/battle' },
-      { name: 'Lucky Slots', href: '/slot' },
-      { name: 'Lucky Fruit', href: '/lucky-fruit' },
-    ]
-  },
-  {
-    title: 'CATALOG',
-    items: [
-      { name: 'Packages', href: '/packages' },
-      { name: 'Levels', href: '/levels' },
-      { name: 'Gifts', href: '/gifts' },
-      { name: 'Relationships', href: '/relationships' },
-      { name: 'Stickers', href: '/stickers' },
-      { name: 'Frames', href: '/frames' },
-      { name: 'Private Frames', href: '/private-frames' },
-      { name: 'Role Frames', href: '/role-frames' },
-      { name: 'Entry Bars', href: '/entry-bars' },
-      { name: 'Room Themes', href: '/room-themes' },
-      { name: 'Banners', href: '/banners' },
-      { name: 'Countries', href: '/countries' },
-    ]
-  },
-  {
-    title: 'OPERATIONS',
-    items: [
-      { name: 'Users', href: '/users' },
-      { name: 'Rooms', href: '/rooms' },
+      { name: 'Users', href: '/users', keywords: 'ban suspend coins wallet profile' },
       { name: 'Star Accounts', href: '/star-accounts' },
-      { name: 'Banned Devices', href: '/banned-devices' },
-      { name: 'Test Phones', href: '/test-phones' },
-      { name: 'Coin Sellers', href: '/coin-sellers' },
+      { name: 'Staff', href: '/staff', keywords: 'ceo manager admin badge personal commission' },
+      { name: 'Staff Approvals', href: '/approvals' },
+      { name: 'Coin Sellers', href: '/coin-sellers', keywords: 'offline recharge message template' },
       { name: 'Seller History', href: '/coin-sellers/history' },
-      { name: 'Withdrawals (legacy)', href: '/withdrawals' },
-      { name: 'Reports', href: '/reports' },
-      { name: 'Party Room Analytics', href: '/party-room-analytics' },
-      { name: 'User Location Report', href: '/user-location-compliance' },
+    ],
+  },
+  {
+    title: 'MONEY',
+    items: [
+      { name: 'Coin Packages', href: '/packages', keywords: 'recharge price razorpay buy coins' },
+      { name: 'Transactions', href: '/transactions', keywords: 'payments ledger refund' },
+      { name: 'Withdrawals', href: '/withdrawals', keywords: 'cash out payout' },
+      { name: 'Rates & Commissions', href: '/rates', keywords: 'fee percent exchange' },
+    ],
+  },
+  {
+    title: 'REWARDS',
+    items: [
+      { name: 'Daily Streak, Referral & Ads', href: '/daily-rewards', keywords: 'invite admob bonus' },
+      { name: 'Room Reward Levels', href: '/room-rewards', keywords: 'presence minutes' },
+      { name: 'Rocket', href: '/rockit', keywords: 'rocket levels launch' },
+      { name: 'Lucky Spin & XP', href: '/party-bonuses', keywords: 'spin bet xp party bonus' },
+      { name: 'Gold Mine', href: '/gold-mine', keywords: 'draw prize plan' },
+    ],
+  },
+  {
+    title: 'SVIP',
+    items: [
+      { name: 'SVIP', href: '/svip', keywords: 'price maintenance grace renew recharge daily coins promo seller' },
+      { name: 'SVIP 3 review', href: '/svip-review' },
+    ],
+  },
+  {
+    title: 'GAMES',
+    items: [
+      { name: 'Lucky Fruit', href: '/lucky-fruit', keywords: 'chips odds chest' },
+      { name: 'Lucky Slots', href: '/slot', keywords: 'rtp bet' },
+      { name: 'Battle', href: '/battle', keywords: 'pk winner' },
+      { name: 'Musical Chair', href: '/musical-chair' },
+    ],
+  },
+  {
+    title: 'SHOP & LOOKS',
+    items: [
+      { name: 'Gifts', href: '/gifts', keywords: 'lucky animation price' },
+      { name: 'Stickers', href: '/stickers', keywords: 'emoji' },
+      { name: 'Frames', href: '/frames', keywords: 'avatar private role' },
+      { name: 'Entry Bars', href: '/entry-bars', keywords: 'entrance banner' },
+      { name: 'Room Themes', href: '/room-themes', keywords: 'background' },
+      { name: 'Banners', href: '/banners', keywords: 'home slider' },
+      { name: 'User Levels', href: '/levels', keywords: 'xp level' },
+      { name: 'Relationships', href: '/relationships', keywords: 'cp couple' },
+    ],
+  },
+  {
+    title: 'ROOMS & APP',
+    items: [
+      { name: 'Rooms', href: '/rooms' },
+      { name: 'Room Analytics', href: '/party-room-analytics' },
+      { name: 'Room settings', href: '/room-settings', keywords: 'video camera timeout gift animation banner' },
+      { name: 'App update', href: '/app-update', keywords: 'version play store force' },
+      { name: 'Countries', href: '/countries', keywords: 'flag' },
+    ],
+  },
+  {
+    title: 'SAFETY',
+    items: [
       { name: 'User reports', href: '/user-reports' },
+      { name: 'Reports', href: '/reports' },
+      { name: 'Banned devices', href: '/banned-devices', keywords: 'ban phone' },
+      { name: 'Test phones', href: '/test-phones' },
+      { name: 'User location report', href: '/user-location-compliance' },
       { name: 'Posts', href: '/posts' },
       { name: 'Reels', href: '/reels' },
-      { name: 'Transactions', href: '/transactions' },
-    ]
-  }
+    ],
+  },
+];
+
+/** Every single setting, so the search box finds "gift commission" and not only page names. */
+const SETTING_INDEX = [
+  ...SETTINGS_PAGES.flatMap((p) =>
+    p.groups.flatMap((g) =>
+      g.items.flatMap((it) =>
+        it.kind === 'note'
+          ? []
+          : [{ name: it.label, page: p.title, href: `${p.href}#${it.key}`, path: p.href, superOnly: !!g.superOnly, text: `${g.title ?? ''} ${it.label} ${it.hint ?? ''}` }],
+      ),
+    ),
+  ),
+  ...FEATURE_SWITCHES.flatMap((g) =>
+    g.items.map((it) => ({ name: it.name, page: 'Feature switches', href: `/feature-switches#${it.key}`, path: '/feature-switches', superOnly: false, text: `${it.name} ${it.what} on off` })),
+  ),
 ];
 
 export function Sidebar() {
@@ -91,8 +137,15 @@ export function Sidebar() {
   const term = query.trim().toLowerCase();
   const groups = MENU_GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((it) => canSeePage(effTier, it.href) && (!term || it.name.toLowerCase().includes(term))),
+    items: g.items.filter((it) => canSeePage(effTier, it.href) && (!term || `${it.name} ${it.keywords ?? ''}`.toLowerCase().includes(term))),
   })).filter((g) => g.items.length > 0);
+  // Words must all appear, in any order: "gift commission" finds "Gift commission (platform keeps)".
+  const words = term.split(/\s+/).filter(Boolean);
+  const settingHits = words.length
+    ? SETTING_INDEX.filter(
+        (s) => canSeePage(effTier, s.path) && (!s.superOnly || effTier === 'superadmin') && words.every((w) => s.text.toLowerCase().includes(w)),
+      ).slice(0, 12)
+    : [];
 
   // Mobile drawer: closes on navigation and Escape.
   const [open, setOpen] = useState(false);
@@ -145,19 +198,19 @@ export function Sidebar() {
         <div className="sb-find">
           <input
             type="search"
-            placeholder="Find a page…"
+            placeholder="Find a page or setting…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              const first = groups[0]?.items[0];
+              const first = groups[0]?.items[0] ?? settingHits[0];
               if (e.key === 'Enter' && first) router.push(first.href);
             }}
-            aria-label="Find a page"
+            aria-label="Find a page or setting"
           />
         </div>
 
         <nav className="sb-nav">
-          {groups.length === 0 && <p className="sb-empty">No page matches &ldquo;{query}&rdquo;</p>}
+          {groups.length === 0 && settingHits.length === 0 && <p className="sb-empty">Nothing matches &ldquo;{query}&rdquo;</p>}
           {groups.map((group, idx) => (
             <div key={idx}>
               {group.title && <h3 className="sb-group">{group.title}</h3>}
@@ -175,6 +228,19 @@ export function Sidebar() {
               </div>
             </div>
           ))}
+          {settingHits.length > 0 && (
+            <div>
+              <h3 className="sb-group">SETTINGS</h3>
+              <div className="sb-items">
+                {settingHits.map((h) => (
+                  <Link key={h.href} href={h.href} className="sb-link">
+                    {h.name}
+                    <small style={{ display: 'block', opacity: 0.6, fontSize: '0.72rem' }}>in {h.page}</small>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </nav>
         <div className="sb-foot">
           <button

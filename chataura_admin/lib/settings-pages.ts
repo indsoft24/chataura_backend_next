@@ -1,0 +1,142 @@
+// One place for every simple setting (all saved through PATCH /admin/settings): the pages that edit them
+// and the sidebar search both read this list, so a setting is always findable by its label.
+
+export type Num = { kind: 'num'; key: string; label: string; hint?: string; unit?: string; min?: number; max?: number; step?: number };
+export type Toggle = { kind: 'toggle'; key: string; label: string; hint?: string; defaultOn?: boolean };
+export type Note = { kind: 'note'; text: string };
+/** superOnly: the API lets only the superadmin read / change these keys, so CEOs do not see the group. */
+export type Group = { title?: string; hint?: string; cols?: 2 | 3 | 4; superOnly?: boolean; items: (Num | Toggle | Note)[] };
+export type SettingsPage = { href: string; title: string; subtitle: string; groups: Group[] };
+
+const pct = (key: string, label: string, hint?: string): Num => ({ kind: 'num', key, label, hint, unit: '%', min: 0, max: 100 });
+const coins = (key: string, label: string, hint?: string, min = 0): Num => ({ kind: 'num', key, label, hint, unit: 'coins', min });
+
+export const RATES_PAGE: SettingsPage = {
+  href: '/rates',
+  title: 'Rates & Commissions',
+  subtitle: 'How much the platform keeps from gifts and star chat, cash-out rules, withdrawal limits, exchange rates and staff shares.',
+  groups: [
+    { title: 'Gifts', hint: 'Platform fee on gifts sent in rooms; the rest goes to the person who receives the gift.', cols: 3, items: [
+      pct('gift_commission_pct', 'Gift commission (platform keeps)'),
+    ] },
+    { title: 'Lucky gifts', superOnly: true, cols: 3, items: [
+      coins('lucky_gift_min_coins', 'Lucky gift minimum price', 'Lucky gifts start at this many coins. Cheaper lucky gifts are hidden in the app. 0 = no minimum.'),
+      pct('lucky_rebate_min_pct', 'Lucky gift return — lowest', 'Share of the gift value a sender can win back.'),
+      pct('lucky_rebate_max_pct', 'Lucky gift return — highest', 'Share of the gift value a sender can win back.'),
+    ] },
+    { title: 'Star chat (1-on-1 paid chat)', items: [
+      pct('star_chat_commission_pct', 'Star chat commission (platform keeps)'),
+    ] },
+    { superOnly: true, items: [
+      coins('star_chat_price_per_min', 'Star chat price per minute'),
+    ] },
+    { title: 'Earnings & cash-out', hint: 'What hosts and coin sellers can do with the gems they earn.', items: [
+      { kind: 'toggle', key: 'cashout_enabled', label: 'Allow cash-out requests', hint: 'Hosts and coin sellers can ask to withdraw their earnings as money.' },
+      { kind: 'toggle', key: 'earnings_purchase_enabled', label: 'Spend earnings in the shop', hint: 'Users can buy shop items with the gems they earned.' },
+      { kind: 'num', key: 'gems_per_coin', label: 'Gems per coin', hint: 'How many earned gems make 1 coin.', unit: 'gems', min: 1 },
+    ] },
+    { title: 'Withdrawal limits', superOnly: true, items: [
+      { kind: 'num', key: 'min_withdrawal', label: 'Smallest withdrawal', unit: 'INR', min: 1 },
+      { kind: 'num', key: 'max_withdrawal', label: 'Largest withdrawal', unit: 'INR', min: 1 },
+    ] },
+    { title: 'Exchange rates', superOnly: true, cols: 3, items: [
+      { kind: 'num', key: 'inr_per_usd', label: 'Rupees per US dollar', step: 0.01 },
+      { kind: 'num', key: 'gems_per_rupee', label: 'Gems per rupee', min: 1 },
+      { kind: 'num', key: 'gems_per_dollar', label: 'Gems per dollar', min: 1 },
+    ] },
+    { title: 'Staff commission (default)', hint: 'Share a staff member gets when no personal rate is set for them.', superOnly: true, cols: 3, items: [
+      pct('staff_commission_ceo_percent', 'CEO'),
+      pct('staff_commission_manager_percent', 'Manager'),
+      pct('staff_commission_admin_percent', 'Admin'),
+    ] },
+  ],
+};
+
+export const DAILY_REWARDS_PAGE: SettingsPage = {
+  href: '/daily-rewards',
+  title: 'Daily Streak, Referral & Ads',
+  subtitle: 'Free coins users get for coming back every day, for inviting friends, and for watching ads.',
+  groups: [
+    { title: 'Daily streak', items: [{ kind: 'toggle', key: 'streak_enabled', defaultOn: true, label: 'Daily streak bonus', hint: 'Users earn coins for opening the app on days in a row.' }] },
+    { cols: 4, items: [1, 2, 3, 4, 5, 6, 7].map((d) => coins(`streak_day_${d}_coins`, `Day ${d}`)) },
+    { title: 'Invite a friend', items: [
+      coins('referral_reward_referrer', 'Coins for the inviter', 'Paid to the user who shared the invite.'),
+      coins('referral_reward_referee', 'Coins for the new user', 'Paid to the friend who joined.'),
+    ] },
+    { title: 'Invite bonus', items: [{ kind: 'toggle', key: 'referral_milestone_enabled', defaultOn: true, label: 'Extra bonus for many invites', hint: 'One-time bonus after inviting a set number of friends.' }] },
+    { items: [
+      { kind: 'num', key: 'referral_milestone_required_count', label: 'Friends needed', min: 1 },
+      coins('referral_milestone_coins', 'Bonus coins'),
+    ] },
+    { title: 'Watch an ad', items: [{ kind: 'toggle', key: 'admob_enabled', label: 'Coins for watching ads', hint: 'Users can watch a video ad to earn coins.' }] },
+    { items: [
+      coins('admob_ad_coins', 'Coins per ad'),
+      { kind: 'num', key: 'admob_daily_ad_limit', label: 'Ads per user per day', unit: 'ads', min: 0 },
+    ] },
+  ],
+};
+
+export const ROOM_SETTINGS_PAGE: SettingsPage = {
+  href: '/room-settings',
+  title: 'Room settings',
+  subtitle: 'Video in rooms, when an idle member is removed, and how long gift animations play.',
+  groups: [
+    { title: 'Video', items: [
+      { kind: 'toggle', key: 'room_video_enabled', defaultOn: true, label: 'Camera video in rooms', hint: 'When off, nobody can turn on a camera in any room. Works at once, no app update needed.' },
+    ] },
+    { title: 'Idle members', items: [
+      { kind: 'num', key: 'room_member_timeout_seconds', label: 'Remove a silent member after', unit: 'sec', min: 45, max: 600, hint: 'If the app stops answering for this long, the member leaves and the seat is freed. 45–600, normal 90.' },
+    ] },
+    { title: 'Gift animations', cols: 3, items: [
+      coins('room_gift_big_animation_threshold_coins', 'Full-screen animation from', 'Gifts worth at least this play the big animation.', 1),
+      { kind: 'num', key: 'room_gift_banner_duration_small_ms', label: 'Small gift banner shows for', unit: 'ms', min: 500, max: 30000 },
+      { kind: 'num', key: 'room_gift_banner_duration_big_ms', label: 'Big gift banner shows for', unit: 'ms', min: 500, max: 30000 },
+    ] },
+  ],
+};
+
+export const APP_UPDATE_PAGE: SettingsPage = {
+  href: '/app-update',
+  title: 'App update',
+  subtitle: 'Ask users on an old app version to update.',
+  groups: [
+    { items: [
+      { kind: 'note', text: 'Enter the version code of a build (for example 63 for 1.6.3). Users on an older build see an update prompt; below the minimum they must update. 0 = off. Set these only after the build is live on Google Play.' },
+      { kind: 'num', key: 'app_latest_version_code', label: 'Latest version code', min: 0 },
+      { kind: 'num', key: 'app_min_version_code', label: 'Minimum version code (must update)', min: 0 },
+    ] },
+  ],
+};
+
+export const SETTINGS_PAGES = [RATES_PAGE, DAILY_REWARDS_PAGE, ROOM_SETTINGS_PAGE, APP_UPDATE_PAGE];
+
+// direct: a plain on/off, safe to flip here. Otherwise the switch lives on the feature's own page, because
+// turning it on there also needs prices / prizes set first (and some features start counting from that moment).
+export type SwitchItem = { key: string; name: string; what: string; page: string; direct?: boolean; defaultOn?: boolean };
+
+export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
+  { title: 'Rewards', items: [
+    { key: 'streak_enabled', name: 'Daily streak bonus', what: 'Coins for opening the app on days in a row.', page: '/daily-rewards', direct: true, defaultOn: true },
+    { key: 'referral_milestone_enabled', name: 'Extra bonus for many invites', what: 'One-time bonus after inviting a set number of friends.', page: '/daily-rewards', direct: true, defaultOn: true },
+    { key: 'admob_enabled', name: 'Coins for watching ads', what: 'Users watch a video ad to earn coins.', page: '/daily-rewards', direct: true },
+    { key: 'room_reward_enabled', name: 'Room reward levels', what: 'Rooms earn rewards for time spent and gifts.', page: '/room-rewards' },
+    { key: 'gold_mine_enabled', name: 'Gold Mine', what: 'Daily free draws for prizes.', page: '/gold-mine' },
+  ] },
+  { title: 'SVIP', items: [
+    { key: 'svip_enabled', name: 'SVIP', what: 'Members earn SVIP levels by recharging.', page: '/svip' },
+    { key: 'svip_promo_enabled', name: 'Free SVIP 1 offer', what: 'Every user without SVIP gets SVIP 1 free. Needs SVIP on too.', page: '/svip' },
+  ] },
+  { title: 'Games', items: [
+    { key: 'slot_enabled', name: 'Lucky Slots', what: 'Slot machine game in rooms.', page: '/slot' },
+    { key: 'lucky_fruit_enabled', name: 'Lucky Fruit', what: 'Fruit betting game in rooms.', page: '/lucky-fruit' },
+    { key: 'battle_enabled', name: 'Battle', what: 'Two sides of a room compete with gifts.', page: '/battle' },
+    { key: 'musical_chair_enabled', name: 'Musical Chair', what: 'Seat game for people on the mic.', page: '/musical-chair' },
+  ] },
+  { title: 'Rooms', items: [
+    { key: 'room_video_enabled', name: 'Camera video in rooms', what: 'When off, nobody can turn on a camera in any room.', page: '/room-settings', direct: true, defaultOn: true },
+  ] },
+  { title: 'Money', items: [
+    { key: 'cashout_enabled', name: 'Cash-out requests', what: 'Hosts and coin sellers can withdraw earnings as money.', page: '/rates', direct: true },
+    { key: 'earnings_purchase_enabled', name: 'Spend earnings in the shop', what: 'Users can buy shop items with gems they earned.', page: '/rates', direct: true },
+  ] },
+];
