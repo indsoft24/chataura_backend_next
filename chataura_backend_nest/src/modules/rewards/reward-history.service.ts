@@ -54,8 +54,8 @@ const tierIdOf = (m: Record<string, unknown> | null): string | null => {
   return null;
 };
 
-/** Gems a ledger reward row granted (only party-room gem rewards carry them). */
-const gemsExpr = Prisma.sql`CASE WHEN type = 'PARTY_GEMS'
+/** Gems a ledger reward row granted (only party-room / host-hour gem rewards carry them). */
+const gemsExpr = Prisma.sql`CASE WHEN type IN ('PARTY_GEMS', 'HOST_HOURLY_GEMS')
   THEN COALESCE((meta->>'gems_delta')::bigint, 0) ELSE 0 END`;
 
 @Injectable()
@@ -120,7 +120,7 @@ export class RewardHistoryService {
         SELECT ${SOURCE_LEDGER}::int AS src, ct.id, ct.created_at,
                ct.created_at::text AS created_at_text, ct.type, ct.title, ct.meta,
                ct.coin_amount AS coins,
-               CASE WHEN ct.type = 'PARTY_GEMS'
+               CASE WHEN ct.type IN ('PARTY_GEMS', 'HOST_HOURLY_GEMS')
                     THEN COALESCE((ct.meta->>'gems_delta')::bigint, 0) ELSE 0 END AS gems,
                0 AS xp, NULL::bigint AS frame_id, NULL::text AS frame_name,
                NULL::int AS frame_days, NULL::text AS frame_image_url,

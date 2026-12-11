@@ -1,3 +1,4 @@
+import { HOST_PAY_AMOUNT_MAX, HOST_PAY_KEYS, hostPaySettingsForApi } from '../room/host-pay.rules';
 import {
   ROOM_MEMBER_TIMEOUT_KEY,
   readMemberTimeoutSeconds,
@@ -1109,6 +1110,7 @@ export class AdminCatalogService {
         room_gift_banner_duration_big_ms: extra.room_gift_banner_duration_big_ms ?? 6000,
         room_video_enabled: extra.room_video_enabled !== false,
         [ROOM_MEMBER_TIMEOUT_KEY]: readMemberTimeoutSeconds(extra),
+        ...hostPaySettingsForApi(extra),
         ...roomRewardSettingsForApi(readRoomRewardSettings(extra)),
         [LUCKY_MIN_KEY]: readLuckyMinCoins(extra),
         lucky_rebate_min_pct: extra.lucky_rebate_min_pct ?? LUCKY_REBATE_DEFAULT_MIN_PCT,
@@ -1138,6 +1140,22 @@ export class AdminCatalogService {
         throw new BadRequestException({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: `Lucky gift minimum must be a whole number of coins, 0 – ${LUCKY_MIN_MAX.toLocaleString('en-US')}` },
+        });
+    }
+    if (body[HOST_PAY_KEYS.amount] !== undefined) {
+      const n = Number(body[HOST_PAY_KEYS.amount]);
+      if (!Number.isInteger(n) || n < 0 || n > HOST_PAY_AMOUNT_MAX)
+        throw new BadRequestException({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: `Host pay per hour must be a whole number, 0 – ${HOST_PAY_AMOUNT_MAX.toLocaleString('en-US')}` },
+        });
+    }
+    if (body[HOST_PAY_KEYS.maxHours] !== undefined) {
+      const n = Number(body[HOST_PAY_KEYS.maxHours]);
+      if (!Number.isInteger(n) || n < 1 || n > 24)
+        throw new BadRequestException({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Host paid hours per day must be 1 – 24' },
         });
     }
     if (body.cashout_enabled !== undefined)
@@ -1183,6 +1201,12 @@ export class AdminCatalogService {
       mergedExtra.star_chat_commission_pct = starPct;
       mergedExtra.star_chat_commission_percent = starPct;
     }
+    if (body[HOST_PAY_KEYS.enabled] !== undefined)
+      mergedExtra[HOST_PAY_KEYS.enabled] = body[HOST_PAY_KEYS.enabled] === true;
+    if (body[HOST_PAY_KEYS.amount] !== undefined) mergedExtra[HOST_PAY_KEYS.amount] = Number(body[HOST_PAY_KEYS.amount]);
+    if (body[HOST_PAY_KEYS.maxHours] !== undefined) mergedExtra[HOST_PAY_KEYS.maxHours] = Number(body[HOST_PAY_KEYS.maxHours]);
+    if (body[HOST_PAY_KEYS.reward] !== undefined)
+      mergedExtra[HOST_PAY_KEYS.reward] = body[HOST_PAY_KEYS.reward] === 'gems' ? 'gems' : 'coins';
     if (body[ROOM_MEMBER_TIMEOUT_KEY] !== undefined) {
       // Store exactly what the room service will use (45–600 s).
       mergedExtra[ROOM_MEMBER_TIMEOUT_KEY] = readMemberTimeoutSeconds(mergedExtra);

@@ -14,6 +14,10 @@ type Settings = {
   earnings_purchase_enabled: boolean;
   cashout_enabled: boolean;
   star_chat_commission_pct: number;
+  host_hourly_enabled?: boolean;
+  host_hourly_reward?: 'coins' | 'gems';
+  host_hourly_amount?: number;
+  host_hourly_max_hours?: number;
 };
 
 export default function StaffCommissionsPage() {
@@ -27,6 +31,10 @@ export default function StaffCommissionsPage() {
   const [gemsPerCoin, setGemsPerCoin] = useState('10');
   const [cashoutEnabled, setCashoutEnabled] = useState(false);
   const [earningsPurchaseEnabled, setEarningsPurchaseEnabled] = useState(true);
+  const [hostPayOn, setHostPayOn] = useState(false);
+  const [hostPayReward, setHostPayReward] = useState<'coins' | 'gems'>('coins');
+  const [hostPayAmount, setHostPayAmount] = useState('0');
+  const [hostPayMaxHours, setHostPayMaxHours] = useState('8');
 
   useEffect(() => {
     if (!token) return;
@@ -41,6 +49,10 @@ export default function StaffCommissionsPage() {
           setGemsPerCoin(String(s.gems_per_coin ?? 10));
           setCashoutEnabled(Boolean(s.cashout_enabled));
           setEarningsPurchaseEnabled(Boolean(s.earnings_purchase_enabled));
+          setHostPayOn(Boolean(s.host_hourly_enabled));
+          setHostPayReward(s.host_hourly_reward === 'gems' ? 'gems' : 'coins');
+          setHostPayAmount(String(s.host_hourly_amount ?? 0));
+          setHostPayMaxHours(String(s.host_hourly_max_hours ?? 8));
         }
       } catch (e) {
         toast('error', errorText(e, 'Failed to load settings'));
@@ -52,6 +64,10 @@ export default function StaffCommissionsPage() {
 
   async function save() {
     if (!token) return;
+    if (hostPayOn && !(Number(hostPayAmount) > 0)) {
+      toast('error', 'Set the host pay per hour before switching it on');
+      return;
+    }
     setSaving(true);
     try {
       await api('/admin/settings', token, {
@@ -62,6 +78,10 @@ export default function StaffCommissionsPage() {
           gems_per_coin: Number(gemsPerCoin),
           cashout_enabled: cashoutEnabled,
           earnings_purchase_enabled: earningsPurchaseEnabled,
+          host_hourly_enabled: hostPayOn,
+          host_hourly_reward: hostPayReward,
+          host_hourly_amount: Math.floor(Number(hostPayAmount) || 0),
+          host_hourly_max_hours: Math.floor(Number(hostPayMaxHours) || 8),
         }),
       });
       toast('success', 'Commission and payout settings saved');
@@ -123,6 +143,30 @@ export default function StaffCommissionsPage() {
                   </div>
                   <Switch label="Earnings wallet purchases" checked={earningsPurchaseEnabled} onChange={setEarningsPurchaseEnabled} />
                 </div>
+              </div>
+            </Section>
+
+            <Section title="Room host hourly pay" subtitle="The room's host earns this for every full hour they stay in the room as host.">
+              <div style={{ display: 'grid', gap: 16 }}>
+                <div className="cp-toggle-row">
+                  <div>
+                    <div className="cp-toggle-title">Pay hosts per hour</div>
+                    <div className="cp-toggle-hint">Counted from the host&apos;s heartbeats; resets at midnight IST.</div>
+                  </div>
+                  <Switch label="Pay hosts per hour" checked={hostPayOn} onChange={setHostPayOn} />
+                </div>
+                <Field label="Paid in">
+                  <select value={hostPayReward} onChange={(e) => setHostPayReward(e.target.value === 'gems' ? 'gems' : 'coins')}>
+                    <option value="coins">Coins</option>
+                    <option value="gems">Gems</option>
+                  </select>
+                </Field>
+                <Field label="Pay per hour" hint="Whole number, paid after each full hour.">
+                  {unit(hostPayAmount, setHostPayAmount, hostPayReward)}
+                </Field>
+                <Field label="Paid hours per day (max)" hint="1 – 24. Hours above this are not paid.">
+                  {unit(hostPayMaxHours, setHostPayMaxHours, 'hours')}
+                </Field>
               </div>
             </Section>
           </div>

@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { LedgerService } from '../wallet/ledger.service';
+import { RedisService } from '../../common/redis/redis.service';
+import { cachedAdminSettings } from '../../common/cache/admin-settings-cache';
+import { hostHoursEarned, istDay, readHostPaySettings } from './host-pay.rules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -27,6 +30,7 @@ export class PresenceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
+    private readonly redis: RedisService,
   ) {}
 
   async open(tx: Tx, userId: bigint, roomId: string) {
@@ -45,15 +49,10 @@ export class PresenceService {
     });
   }
 
-  async heartbeat(userId: bigint, roomId: string) {
+  async heartbeat(userId: bigint, roomId: string, isHost: boolean) {
     return this.prisma.$transaction(async (tx) => {
-      const session = await this.touch(tx, userId, roomId);
-      const bonus_earned = await this.evaluateTiers(
-        tx,
-        userId,
-        session.accumulatedSeconds,
-        roomId,
-      );
+      const { session, added } = await this.touch(tx, userId, roomId);
+      const bonus_earned = isHost ? await this.payHost(tx, userId, roomId, added) : [];
       return {
         bonus_earned,
         accumulated_seconds: session.accumulatedSeconds,
@@ -74,12 +73,6 @@ export class PresenceService {
     const now = new Date();
     const added = this.delta(session.lastHeartbeatAt, now);
     const accumulated = session.accumulatedSeconds + added;
-    const bonus_earned = await this.evaluateTiers(
-      tx,
-      userId,
-      accumulated,
-      roomId,
-    );
     await tx.userRoomPresenceSession.update({
       where: { id: session.id },
       data: {
@@ -91,7 +84,7 @@ export class PresenceService {
         finalSeconds: accumulated,
       },
     });
-    return bonus_earned;
+    return [];
   }
 
   async closeAll(tx: Tx, roomId: string, reason: string) {
@@ -115,7 +108,7 @@ export class PresenceService {
       where: { userId, roomId, isActive: true },
     });
     if (!existing) {
-      return tx.userRoomPresenceSession.create({
+      const session = await tx.userRoomPresenceSession.create({
         data: {
           userId,
           roomId,
@@ -124,116 +117,91 @@ export class PresenceService {
           isActive: true,
         },
       });
+      return { session, added: 0 };
     }
-    const accumulated =
-      existing.accumulatedSeconds + this.delta(existing.lastHeartbeatAt, now);
-    return tx.userRoomPresenceSession.update({
+    const added = this.delta(existing.lastHeartbeatAt, now);
+    const session = await tx.userRoomPresenceSession.update({
       where: { id: existing.id },
-      data: { accumulatedSeconds: accumulated, lastHeartbeatAt: now },
+      data: { accumulatedSeconds: existing.accumulatedSeconds + added, lastHeartbeatAt: now },
     });
+    return { session, added };
   }
 
-  private async evaluateTiers(
-    tx: Tx,
-    userId: bigint,
-    accumulatedSeconds: number,
-    roomId: string,
-  ): Promise<PartyBonus[]> {
-    const tiers = await tx.partyRoomBonusTier.findMany({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { durationMinutes: 'asc' }],
-    });
-    const day = new Date().toISOString().slice(0, 10);
-    const start = new Date(`${day}T00:00:00.000Z`);
-    const claimed = await tx.bonusClaim.findMany({
-      where: { userId, kind: 'party_tier', createdAt: { gte: start } },
-    });
-    const claimedIds = new Set(
-      claimed.map((c) => {
-        const meta = c.meta as { tier_id?: number } | null;
-        return meta?.tier_id;
-      }),
-    );
+  /**
+   * Host hourly pay: adds this heartbeat's seconds to the host's IST-day counter and pays every full hour
+   * not paid yet (once per user per day per hour number, so a retry never pays twice).
+   */
+  private async payHost(tx: Tx, userId: bigint, roomId: string, addedSeconds: number): Promise<PartyBonus[]> {
+    if (addedSeconds <= 0) return [];
+    const cached = await cachedAdminSettings(this.prisma);
+    if (!readHostPaySettings(cached?.extraSettings as Record<string, unknown>).enabled) return [];
+    const day = istDay();
+    const key = `host_pay_s:${userId}:${day}`;
+    // shortcut: the day's seconds live in Redis; a Redis wipe loses at most the unpaid part of the current hour.
+    const redis = this.redis.getClient();
+    const total = await redis.incrby(key, addedSeconds);
+    if (total === addedSeconds) await redis.expire(key, 2 * 86400);
+    // Money: read the settings row itself, not the cache.
+    const row = await tx.adminSetting.findUnique({ where: { id: 1 } });
+    const s = readHostPaySettings(row?.extraSettings as Record<string, unknown>);
+    if (!s.enabled) return [];
+    const hours = hostHoursEarned(total, s.maxHours);
+    if (hours <= hostHoursEarned(total - addedSeconds, s.maxHours)) return [];
     const earned: PartyBonus[] = [];
-    for (const tier of tiers) {
-      const tierId = Number(tier.id);
-      if (claimedIds.has(tierId)) continue;
-      if (accumulatedSeconds < tier.durationMinutes * 60) continue;
-      const referenceKey = `party_tier_${tierId}_${day}`;
-      const coins = tier.rewardType === 'gems' ? 0 : tier.coins;
-      const gems = tier.rewardType === 'gems' ? tier.gems : 0;
+    for (let n = 1; n <= hours; n++) {
+      const referenceKey = `host_hour_${day}_${n}`;
+      const coins = s.reward === 'coins' ? s.amount : 0;
+      const gems = s.reward === 'gems' ? s.amount : 0;
       try {
         await tx.bonusClaim.create({
           data: {
             userId,
-            kind: 'party_tier',
+            kind: 'host_hour',
             coins,
             referenceKey,
-            meta: {
-              source: 'party_room',
-              tier_id: tierId,
-              room_id: roomId,
-              duration_minutes: tier.durationMinutes,
-              gems,
-            },
+            meta: { source: 'host_hourly', room_id: roomId, hour: n, day, gems },
           },
         });
       } catch (e) {
-        if (
-          e instanceof Prisma.PrismaClientKnownRequestError &&
-          e.code === 'P2002'
-        ) {
-          continue;
-        }
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
         throw e;
       }
       if (coins > 0) {
-        await this.ledger.creditCoins(
-          tx,
-          userId,
-          coins,
-          'PARTY_TIER',
-          `Party room ${tier.durationMinutes}m`,
-          referenceKey,
-          null,
-          {
-            source: 'party_room',
-            currency: 'coins',
-            tier_id: tierId,
-            room_id: roomId,
-          },
-        );
+        await this.ledger.creditCoins(tx, userId, coins, 'HOST_HOURLY', `Room host hour ${n}`, referenceKey, null, {
+          source: 'host_hourly',
+          currency: 'coins',
+          room_id: roomId,
+          hour: n,
+          day,
+        });
+        // Old apps show "+coins — N min in party room" for each item.
+        earned.push({ tier_id: 0, duration_minutes: 60, coins, gems: 0 });
       }
       if (gems > 0) {
         const locked = await this.ledger.lockUser(tx, userId);
         const after = BigInt(locked?.gems ?? 0) + BigInt(gems);
         await tx.user.update({
           where: { id: userId },
-          data: { gems: { increment: gems } },
+          data: { gems: { increment: gems }, totalEarnedCoins: { increment: gems } },
         });
         await this.ledger.writeLedger(tx, {
           userId,
-          type: 'PARTY_GEMS',
-          title: `Party room ${tier.durationMinutes}m gems`,
+          type: 'HOST_HOURLY_GEMS',
+          title: `Room host hour ${n}`,
           coinAmount: 0,
           balanceAfter: after,
           referenceId: `${referenceKey}_gems`,
           meta: {
-            source: 'party_room',
+            source: 'host_hourly',
             currency: 'gems',
             gems_delta: gems,
             gems_after: Number(after),
-            tier_id: tierId,
             room_id: roomId,
+            hour: n,
+            day,
           },
         });
       }
-      earned.push({
-        tier_id: tierId,
-        duration_minutes: tier.durationMinutes,
-        coins,
-        gems,
-      });
     }
     return earned;
   }

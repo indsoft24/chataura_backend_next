@@ -364,7 +364,8 @@ export class RoomGiftingService {
             : null,
           balances: {
             coins: Number(after),
-            gems: Number(senderLocked.gems),
+            // Self-gift: the sender is the receiver, so their gems already went up.
+            gems: Number(senderId === receiverId ? receiverGemsAfter : senderLocked.gems),
             referral_balance: Number(senderLocked.referral_balance),
           },
           agency_cashback: null,
@@ -499,7 +500,7 @@ export class RoomGiftingService {
       ).map((x) => x.userId),
     );
     for (const rid of receiverIds) {
-      if (rid === senderId) continue;
+      // Self-gift is allowed (sender on a seat / host / owner gets the gems like anyone else).
       if (
         seatedIds.has(rid) ||
         room.hostId === rid ||

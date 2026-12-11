@@ -190,7 +190,7 @@ export class BonusSpinService {
     const liveStreak =
       todayClaimed || claimedYesterday ? Math.max(user.streakCount, 0) : 0;
     const nextDay = Math.min(liveStreak + 1, cfg.daily_streak.rewards.length);
-    const [invited, milestoneClaim, activeSession, tierClaims] =
+    const [invited, milestoneClaim, activeSession] =
       await Promise.all([
         this.prisma.user.count({ where: { invitedBy: userId } }),
         this.prisma.bonusClaim.findMany({
@@ -200,9 +200,6 @@ export class BonusSpinService {
         this.prisma.userRoomPresenceSession.findFirst({
           where: { userId, isActive: true },
           orderBy: { joinedAt: 'desc' },
-        }),
-        this.prisma.bonusClaim.findMany({
-          where: { userId, kind: 'party_tier', createdAt: { gte: start } },
         }),
       ]);
     return {
@@ -238,12 +235,8 @@ export class BonusSpinService {
       party_room: {
         active_room_id: activeSession?.roomId ?? null,
         accumulated_seconds: activeSession?.accumulatedSeconds ?? 0,
-        tiers_claimed_today: tierClaims
-          .map((c) => {
-            const meta = c.meta as { tier_id?: number } | null;
-            return meta?.tier_id ?? null;
-          })
-          .filter((id): id is number => id !== null),
+        // Party room tiers are retired (replaced by host hourly pay); kept empty for old apps.
+        tiers_claimed_today: [] as number[],
       },
       watch_video: { reels_claimed_today: [] },
       admob: {
@@ -650,20 +643,8 @@ export class BonusSpinService {
       referral_rewards: referralRewards,
     };
 
-    const tiers = await this.prisma.partyRoomBonusTier.findMany({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { durationMinutes: 'asc' }],
-    });
-    merged.party_room = {
-      enabled: tiers.length > 0,
-      tiers: tiers.map((t) => ({
-        id: Number(t.id),
-        duration_minutes: t.durationMinutes,
-        reward_type: t.rewardType,
-        coins: t.rewardType === 'gems' ? 0 : t.coins,
-        gems: t.rewardType === 'gems' ? t.gems : 0,
-      })),
-    };
+    // Party room tiers are retired (replaced by host hourly pay); old apps read this block.
+    merged.party_room = { enabled: false, tiers: [] };
     return merged;
   }
 
