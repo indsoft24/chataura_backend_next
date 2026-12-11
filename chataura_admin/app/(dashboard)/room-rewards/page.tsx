@@ -3,7 +3,7 @@
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
-import { EmptyRow, Field, Kpi, PageHeader, SearchBox, Section, SkeletonRows, Switch, Tabs, useConfirm, useDebouncedCommit } from '@/components/admin-ui';
+import { EmptyRow, Field, Kpi, PageHeader, SearchBox, Section, SkeletonRows, Switch, Tabs, useConfirm, useDebouncedCommit, useHashTab } from '@/components/admin-ui';
 
 /**
  * Room Reward Levels — lifetime room gifting milestones (no reset). Admins edit the level table
@@ -132,7 +132,7 @@ type Confirm = ReturnType<typeof useConfirm>['confirm'];
 
 export default function RoomRewardsPage() {
   const { token } = useAdminAuth();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useHashTab<Tab>(['overview', 'levels', 'rooms', 'payouts'], 'overview');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const { confirm, confirmNode } = useConfirm();
 
@@ -154,7 +154,7 @@ export default function RoomRewardsPage() {
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: 'overview', label: 'Overview' },
+            { value: 'overview', label: 'Settings & overview' },
             { value: 'levels', label: 'Levels' },
             { value: 'rooms', label: 'Rooms' },
             { value: 'payouts', label: 'Payouts' },

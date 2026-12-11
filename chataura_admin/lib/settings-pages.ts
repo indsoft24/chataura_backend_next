@@ -140,3 +140,16 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
     { key: 'earnings_purchase_enabled', name: 'Spend earnings in the shop', what: 'Users can buy shop items with gems they earned.', page: '/rates', direct: true },
   ] },
 ];
+
+/** Settings inside bigger pages, so the search box can jump straight to the right tab. */
+export const DEEP_LINKS: { name: string; page: string; href: string; text: string }[] = [
+  { name: 'SVIP on/off, maintenance fee, grace days', page: 'SVIP', href: '/svip#overview', text: 'svip enable switch maintenance fee percent grace period recharge window renew days' },
+  { name: 'Free SVIP 1 offer (promo)', page: 'SVIP', href: '/svip#overview', text: 'svip promo free offer days' },
+  { name: 'SVIP level prices', page: 'SVIP', href: '/svip#levels', text: 'svip level price buy renew fee base seller price daily coins dice gold mine draws' },
+  { name: 'Give SVIP to a user', page: 'SVIP', href: '/svip#members', text: 'svip grant give member user' },
+  { name: 'SVIP coin sellers', page: 'SVIP', href: '/svip#sellers', text: 'svip seller give' },
+  { name: 'Room rewards on/off', page: 'Room Reward Levels', href: '/room-rewards#overview', text: 'room reward enable switch presence minutes gap' },
+  { name: 'Room reward level targets & prizes', page: 'Room Reward Levels', href: '/room-rewards#levels', text: 'room reward level target prize owner partners coins' },
+  { name: 'Room reward payouts', page: 'Room Reward Levels', href: '/room-rewards#payouts', text: 'room reward payout paid history' },
+  { name: 'Rocket targets & prizes', page: 'Rocket', href: '/rockit', text: 'rocket level target prize contribution reset campaign' },
+];

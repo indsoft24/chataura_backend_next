@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { FEATURE_SWITCHES, SETTINGS_PAGES } from '@/lib/settings-pages';
+import { DEEP_LINKS, FEATURE_SWITCHES, SETTINGS_PAGES } from '@/lib/settings-pages';
 import { AdminTier, PANEL, TIER_LABEL, canSeePage, panelAccepts, readTier } from '@/lib/tier';
 
 // keywords: extra words the search box matches, for settings that live inside a bigger page.
@@ -114,6 +114,7 @@ const SETTING_INDEX = [
   ...FEATURE_SWITCHES.flatMap((g) =>
     g.items.map((it) => ({ name: it.name, page: 'Feature switches', href: `/feature-switches#${it.key}`, path: '/feature-switches', superOnly: false, text: `${it.name} ${it.what} on off` })),
   ),
+  ...DEEP_LINKS.map((d) => ({ ...d, path: d.href.split('#')[0], superOnly: false, text: `${d.name} ${d.text}` })),
 ];
 
 export function Sidebar() {
