@@ -2376,4 +2376,17 @@ model RechargeRewardLot {
   @@index([userId])
   @@index([status])
   @@map("recharge_reward_lots")
+/// One row per recharge level a user reached; its rewards were given with it (permanent).
+model RechargeLevelGrant {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt   @map("user_id")
+  level      Int
+  /// Recharged total (Rs) when the level was reached.
+  totalInr   Decimal  @map("total_inr") @db.Decimal(12, 2)
+  frameId    BigInt?  @map("frame_id")
+  entryBarId BigInt?  @map("entry_bar_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([userId, level])
+  @@map("recharge_level_grants")
 }

@@ -43,6 +43,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/svip': 'superadmin',
   '/gold-mine': 'superadmin',
   '/recharge-rewards': 'superadmin',
+  '/recharge-levels': 'superadmin',
   '/withdrawals': 'ceo',
   '/transactions': 'ceo',
   '/packages': 'ceo',

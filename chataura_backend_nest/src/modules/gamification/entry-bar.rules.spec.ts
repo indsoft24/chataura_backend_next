@@ -4,6 +4,7 @@ import {
   entryBarJoinCommand,
   entryBarOffer,
   entryBarSettings,
+  ENTRY_BAR_FOREVER,
   ENTRY_BAR_DEFAULTS,
   EntryBarRow,
 } from './entry-bar.rules';
@@ -100,6 +101,7 @@ describe('bought level entry bars', () => {
     expect(entryBarOffer(lvBar, 30, null, s, now)).toEqual({ action: null });
     expect(entryBarOffer({ ...lvBar, coinCost: 0n }, 1, null, s, now)).toEqual({ action: null });
     expect(entryBarOffer({ ...lvBar, isActive: false }, 1, null, s, now)).toEqual({ action: null });
+    expect(entryBarOffer(lvBar, 1, ENTRY_BAR_FOREVER, s, now)).toEqual({ action: null });
   });
 
   it('buy = full price for a fresh 30 days', () => {

@@ -68,6 +68,9 @@ export type EntryBarOffer =
 
 const DAY_MS = 86_400_000;
 
+/** End date of a bar given for good (recharge level reward): nothing to buy or renew. */
+export const ENTRY_BAR_FOREVER = new Date('2100-01-01T00:00:00Z');
+
 /**
  * What the user can do with a bar right now. Nothing when it is not for sale or the level already
  * unlocks it. Buy = full price for a fresh period. Renew (while bought, or up to the grace days
@@ -81,7 +84,13 @@ export function entryBarOffer(
   now: Date,
 ): EntryBarOffer {
   const cost = bar.coinCost ?? 0n;
-  if (!bar.isActive || bar.svipLevel > 0 || cost <= 0n || userLevel >= bar.levelRequired) {
+  if (
+    !bar.isActive ||
+    bar.svipLevel > 0 ||
+    cost <= 0n ||
+    userLevel >= bar.levelRequired ||
+    (ownedUntil && ownedUntil >= ENTRY_BAR_FOREVER)
+  ) {
     return { action: null };
   }
   const period = s.periodDays * DAY_MS;
