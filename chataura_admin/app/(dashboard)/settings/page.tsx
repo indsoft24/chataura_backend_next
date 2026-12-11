@@ -62,6 +62,13 @@ const TABS: { id: TabId; label: string; groups: Group[] }[] = [
         { kind: 'num', key: 'referral_milestone_required_count', label: 'Friends required', min: 1 },
         coins('referral_milestone_coins', 'Milestone bonus'),
       ] },
+      ...[2, 3].flatMap((n): Group[] => [
+        { title: `Referral milestone ${n}`, items: [{ kind: 'toggle', key: `referral_milestone_${n}_enabled`, label: `Milestone ${n} bonus`, hint: 'Another one-time bonus. Paid at the next invite to users who already have this many friends.' }] },
+        { items: [
+          { kind: 'num', key: `referral_milestone_${n}_required_count`, label: 'Friends required', min: 1 },
+          coins(`referral_milestone_${n}_coins`, `Milestone ${n} bonus`),
+        ] },
+      ]),
     ],
   },
   {
@@ -156,6 +163,12 @@ const DEFAULTS: Record<string, any> = {
   referral_milestone_enabled: true,
   referral_milestone_required_count: 5,
   referral_milestone_coins: 100,
+  referral_milestone_2_enabled: false,
+  referral_milestone_2_required_count: 10,
+  referral_milestone_2_coins: 0,
+  referral_milestone_3_enabled: false,
+  referral_milestone_3_required_count: 15,
+  referral_milestone_3_coins: 0,
   referral_coin_conversion_rate: 1,
   app_latest_version_code: 0,
   app_min_version_code: 0,

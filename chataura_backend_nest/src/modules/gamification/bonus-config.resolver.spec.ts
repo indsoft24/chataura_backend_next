@@ -2,6 +2,7 @@ import {
   resolveAdmob,
   resolveGameEnabled,
   resolveReferralMilestone,
+  resolveReferralMilestones,
   resolveReferralRewards,
   resolveStreak,
 } from './bonus-config.resolver';
@@ -48,6 +49,25 @@ describe('bonus-config.resolver', () => {
     expect(
       resolveReferralRewards({ referral_reward_referrer: 100000, referral_reward_referee: 300000 }),
     ).toEqual({ referrer_coins: 100000, referee_coins: 300000 });
+  });
+
+  it('10 / 15 friend tasks are off until the admin sets them', () => {
+    const first = { enabled: true, required_count: 5, coins: 100 };
+    const off = resolveReferralMilestones(first, {});
+    expect(off.map((m) => [m.key, m.enabled, m.required_count, m.coins])).toEqual([
+      ['referral_milestone', true, 5, 100],
+      ['referral_milestone_2', false, 10, 0],
+      ['referral_milestone_3', false, 15, 0],
+    ]);
+    const on = resolveReferralMilestones(first, {
+      referral_milestone_2_enabled: true,
+      referral_milestone_2_coins: 300,
+      referral_milestone_3_enabled: 'true',
+      referral_milestone_3_required_count: 0,
+      referral_milestone_3_coins: 500,
+    });
+    expect(on[1]).toMatchObject({ enabled: true, required_count: 10, coins: 300 });
+    expect(on[2]).toMatchObject({ enabled: true, required_count: 1, coins: 500 });
   });
 
   it('admob and game toggles come from admin settings', () => {
