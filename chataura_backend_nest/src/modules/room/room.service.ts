@@ -884,6 +884,8 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       await this.presence.open(tx, userId, room.id);
       return m;
     });
+    // One room per account: joining here leaves every other room (seat freed, presence closed).
+    await this.leaveOtherRooms(userId, room.id);
     if (hostReclaimedFrom != null) {
       const snap = await this.seatsSnapshot(room.id, userId, room.maxSeats);
       this.events.emitSeatUpdated(room.id, snap);
@@ -940,6 +942,25 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
         suppressed: false,
       },
     };
+  }
+
+  private async leaveOtherRooms(userId: bigint, roomId: string) {
+    const others = await this.prisma.roomMember.findMany({
+      where: { userId, isActive: true, roomId: { not: roomId } },
+      select: { roomId: true },
+    });
+    for (const o of others) {
+      await this.leave(userId, o.roomId).catch((e) =>
+        this.logger.warn(`leaveOtherRooms user=${userId} room=${o.roomId}: ${String(e)}`),
+      );
+    }
+  }
+
+  private async activeElsewhere(userId: bigint, roomId: string) {
+    const n = await this.prisma.roomMember.count({
+      where: { userId, isActive: true, roomId: { not: roomId }, room: { isLive: true } },
+    });
+    return n > 0;
   }
 
   async leave(userId: bigint, id: string, sessionId?: string) {
@@ -1050,6 +1071,11 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     const room = await this.findRoom(id);
     // Liveness + continuous-stay tracking (Room Reward Levels) in one statement.
     const memberActive = await this.rewards.heartbeatMember(room.id, userId);
+    if (!memberActive && (await this.activeElsewhere(userId, room.id))) {
+      // A leftover screen of a room the user already left for another one: don't ask it to
+      // rejoin (that would pull the user out of the new room) and don't keep its stay alive.
+      return { ok: true, bonus_earned: [], accumulated_seconds: 0, member_active: true, moved_to_other_room: true };
+    }
     await this.prisma.seat.updateMany({
       where: { roomId: room.id, userId },
       data: { lastHeartbeatAt: new Date() },
