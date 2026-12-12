@@ -204,7 +204,7 @@ export class UserService {
       );
     }
 
-    // Cash card tree: only accounts made after the start date join it (no-op otherwise).
+    // Cash card tree (10 levels above each user).
     await addReferralLink(tx, inviteeId, referrerId);
 
     const invited = await tx.user.count({ where: { invitedBy: referrerId } });

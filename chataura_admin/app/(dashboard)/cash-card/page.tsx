@@ -290,7 +290,7 @@ function Overview({ token, toast, onUser, onRecharge }: { token: string; toast: 
       {d && (
         <div className={`cp-alert is-flush ${d.settings.enabled ? 'is-success' : ''}`} style={{ marginBottom: 14 }}>
           {d.settings.enabled
-            ? `Cash card is ON. Only accounts created after ${formatDate(d.settings.start_at)} join the tree.`
+            ? `Cash card is ON. Recharges made after ${formatDate(d.settings.start_at)} pay uplines.`
             : 'Cash card is OFF: no new cards are paid. Users can still use what they hold.'}
         </div>
       )}
@@ -750,7 +750,7 @@ function UserLookup({ token, toast, initial, onRecharge, isSuper }: { token: str
                   <dt>Expires</dt>
                   <dd>{view.user.role === 'seller' ? 'Never (seller)' : view.wallet.expires_at ? `${formatDate(view.wallet.expires_at)} (${relativeTime(view.wallet.expires_at)})` : '—'}</dd>
                   <dt>In referral tree</dt>
-                  <dd>{view.in_tree ? `Yes, since ${formatDate(view.joined_tree_at)}` : 'No (account made before the start date, or no invite)'}</dd>
+                  <dd>{view.in_tree ? `Yes, since ${formatDate(view.joined_tree_at)}` : 'No (no accepted invite)'}</dd>
                 </dl>
                 {view.wallet.expired_not_cleared && (
                   <div className="cc-note">Expired: {rs(view.wallet.stored_paise)} will be cleared to ₹0 by the next run.</div>
@@ -790,7 +790,7 @@ function UserLookup({ token, toast, initial, onRecharge, isSuper }: { token: str
                 <table className="cp-table">
                   <tbody>
                     {view.team.every((t) => t.count === 0) ? (
-                      <EmptyRow cols={3} title="No team yet" hint="Nobody joined with this user's invite after the start date." />
+                      <EmptyRow cols={3} title="No team yet" hint="Nobody joined with this user's invite yet." />
                     ) : (
                       view.team.map((t) => (
                         <tr key={t.level}>
@@ -1325,7 +1325,7 @@ function SettingsPanel({ token, toast }: { token: string; toast: ToastFn }) {
             ))}
           </dl>
           {next.cash_card_enabled && !saved!.cash_card_enabled && (
-            <div className="cc-note">Turning on: recharges from accounts created after the start date start paying uplines within a minute.</div>
+            <div className="cc-note">Turning on: recharges made after the start date start paying uplines within a minute. Older recharges never pay.</div>
           )}
         </div>
       ),
@@ -1367,7 +1367,7 @@ function SettingsPanel({ token, toast }: { token: string; toast: ToastFn }) {
             <Field
               label="Start date (IST)"
               wide
-              hint={startLocked ? 'Locked while the switch is on. Turn it off and save first to change it.' : 'Only accounts created after this time join the tree. Old invites never count. Needed before switching on.'}
+              hint={startLocked ? 'Locked while the switch is on. Turn it off and save first to change it.' : 'Only recharges made after this time pay uplines. Every accepted invite (old and new) is in the tree. Needed before switching on.'}
             >
               <input type="datetime-local" value={startInput} disabled={startLocked} onChange={(e) => setStartInput(e.target.value)} />
             </Field>

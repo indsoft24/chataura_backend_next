@@ -17,12 +17,12 @@ export function cashCardStartAt(extra: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export type ReferralLinkResult = 'linked' | 'before_start' | 'exists' | 'loop';
+export type ReferralLinkResult = 'linked' | 'exists' | 'loop';
 
 /**
  * Adds invitee → parent to the tree. Call inside the transaction that pays the invite, so a link
- * exists only for an accepted referral. Only invitees whose account was made on or after
- * `cash_card_start_at` are linked: old accounts never join the tree.
+ * exists only for an accepted referral. Every accepted invite joins (old ones came in through
+ * `importOldReferrals`); `cash_card_start_at` only decides which recharges pay.
  */
 export async function addReferralLink(
   tx: Prisma.TransactionClient,
@@ -30,12 +30,6 @@ export async function addReferralLink(
   parentId: bigint,
 ): Promise<ReferralLinkResult> {
   if (inviteeId === parentId) return 'loop';
-  const [settings, invitee] = await Promise.all([
-    tx.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } }),
-    tx.user.findUnique({ where: { id: inviteeId }, select: { createdAt: true } }),
-  ]);
-  const start = cashCardStartAt(settings?.extraSettings);
-  if (!start || !invitee || invitee.createdAt < start) return 'before_start';
 
   // One lock for all tree writes: a link and a link below it made at the same moment must not
   // read each other half-written. Paid invites are rare, so this never queues for long.
@@ -75,6 +69,41 @@ export async function addReferralLink(
     ON CONFLICT DO NOTHING`;
 
   return 'linked';
+}
+
+/**
+ * One-off: every old accepted invite (`users.invited_by`) joins the tree, then all upline rows are
+ * rebuilt from `referral_links`. Safe to run again: links already there stay as they are.
+ * Pays nothing by itself: payouts only look at recharges after `cash_card_start_at`.
+ */
+export async function importOldReferrals(
+  tx: Prisma.TransactionClient,
+): Promise<{ linksAdded: number; ancestorRows: number }> {
+  await tx.$queryRaw`SELECT 1 AS ok FROM (SELECT pg_advisory_xact_lock(hashtext('referral_tree'))) AS l`;
+
+  const linksAdded = await tx.$executeRaw`
+    INSERT INTO referral_links (user_id, parent_id)
+    SELECT u.id, u.invited_by
+      FROM users u
+      JOIN users p ON p.id = u.invited_by
+     WHERE u.invited_by <> u.id
+    ON CONFLICT (user_id) DO NOTHING`;
+
+  await tx.$executeRaw`DELETE FROM referral_ancestors`;
+  // Walk up at most 10 links; the path stops a loop in old data (A invited B, B invited A).
+  const ancestorRows = await tx.$executeRaw`
+    INSERT INTO referral_ancestors (user_id, depth, ancestor_id)
+    WITH RECURSIVE up (user_id, depth, ancestor_id, path) AS (
+      SELECT user_id, 1, parent_id, ARRAY[user_id, parent_id] FROM referral_links
+      UNION ALL
+      SELECT up.user_id, up.depth + 1, l.parent_id, up.path || l.parent_id
+        FROM up
+        JOIN referral_links l ON l.user_id = up.ancestor_id
+       WHERE up.depth < ${REFERRAL_TREE_DEPTH} AND l.parent_id <> ALL (up.path)
+    )
+    SELECT user_id, depth, ancestor_id FROM up`;
+
+  return { linksAdded, ancestorRows };
 }
 
 /** The people above a user, nearest first (depth 1 = direct inviter), up to `maxDepth`. */
