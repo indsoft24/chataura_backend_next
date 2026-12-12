@@ -156,20 +156,20 @@ export class RechargeRewardService {
     return had.n === 0;
   }
 
-  /** Days added (0 when the user already has the frame for good). */
-  private async addFrameDays(tx: Tx, userId: bigint, frameId: bigint, days: number, now: Date) {
+  /** Days added (0 when the user already has the frame for good). Also used by offer packages (popup). */
+  async addFrameDays(tx: Tx, userId: bigint, frameId: bigint, days: number, now: Date, unlockType = 'recharge_reward') {
     const owned = await tx.userUnlockedFrame.findUnique({ where: { userId_frameId: { userId, frameId } } });
     if (owned && owned.expiresAt == null) return 0;
     const expiresAt = extendFrom(owned?.expiresAt ?? null, now, days);
     if (owned) await tx.userUnlockedFrame.update({ where: { id: owned.id }, data: { expiresAt } });
     else
       await tx.userUnlockedFrame.create({
-        data: { userId, frameId, coinsPaid: 0, unlockType: 'recharge_reward', durationDays: days, expiresAt },
+        data: { userId, frameId, coinsPaid: 0, unlockType, durationDays: days, expiresAt },
       });
     return days;
   }
 
-  private async addEntryBarDays(tx: Tx, userId: bigint, entryBarId: bigint, days: number, now: Date) {
+  async addEntryBarDays(tx: Tx, userId: bigint, entryBarId: bigint, days: number, now: Date) {
     const owned = await tx.userEntryBar.findUnique({ where: { userId_entryBarId: { userId, entryBarId } } });
     const expiresAt = extendFrom(owned?.expiresAt ?? null, now, days);
     await tx.userEntryBar.upsert({

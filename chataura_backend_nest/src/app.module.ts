@@ -40,6 +40,7 @@ import { LuckyFruitModule } from './modules/lucky-fruit/lucky-fruit.module';
 import { MusicalChairModule } from './modules/musical-chair/musical-chair.module';
 import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
 import { RechargeRewardModule } from './modules/recharge-reward/recharge-reward.module';
+import { PopupModule } from './modules/popup/popup.module';
 import { RechargeLevelModule } from './modules/recharge-level/recharge-level.module';
 
 @Module({
@@ -90,6 +91,7 @@ import { RechargeLevelModule } from './modules/recharge-level/recharge-level.mod
     LuckyFruitModule,
     GoldMineModule,
     RechargeRewardModule,
+    PopupModule,
     RechargeLevelModule,
   ],
   controllers: [HealthController],

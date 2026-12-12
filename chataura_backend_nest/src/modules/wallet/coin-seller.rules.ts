@@ -72,6 +72,9 @@ export function isWholesaleAudience(audience: string | null | undefined): boolea
   return WHOLESALE_AUDIENCES.has(String(audience ?? '').trim().toLowerCase());
 }
 
+/** Popup-only offer packages (see popup module): never in the normal recharge / cash card lists. */
+export const OFFER_AUDIENCE = 'offer';
+
 /** Retail list for everyone; the wholesale list is non-empty only for sellers. */
 export function splitPackagesForViewer<T extends { audience: string }>(
   pkgs: T[],
@@ -80,7 +83,7 @@ export function splitPackagesForViewer<T extends { audience: string }>(
   const isSeller = viewerRole === 'seller';
   return {
     viewer: isSeller ? 'coin_seller' : 'user',
-    packages: pkgs.filter((p) => !isWholesaleAudience(p.audience)),
+    packages: pkgs.filter((p) => !isWholesaleAudience(p.audience) && p.audience !== OFFER_AUDIENCE),
     sellerPackages: isSeller ? pkgs.filter((p) => isWholesaleAudience(p.audience)) : [],
   };
 }

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { FcmService } from '../../common/fcm/fcm.service';
 import { LedgerService } from '../wallet/ledger.service';
-import { isWholesaleAudience } from '../wallet/coin-seller.rules';
+import { OFFER_AUDIENCE, isWholesaleAudience } from '../wallet/coin-seller.rules';
 import { referrerIsActive } from '../user/referral.rules';
 import { teamCounts } from '../user/referral-tree';
 import { type CashCardSettings, rupees } from './cash-card.rules';
@@ -288,7 +288,7 @@ export class CashCardAppService {
       orderBy: [{ price: 'asc' }, { id: 'asc' }],
     });
     return rows
-      .filter((p) => !isWholesaleAudience(p.audience))
+      .filter((p) => !isWholesaleAudience(p.audience) && p.audience !== OFFER_AUDIENCE)
       .map((p) => ({ ...p, pricePaise: BigInt(p.price.mul(100).toFixed(0)) }));
   }
 
