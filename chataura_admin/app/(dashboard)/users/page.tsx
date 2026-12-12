@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
@@ -920,6 +921,9 @@ export default function UsersPage() {
                   <button type="button" role="menuitem" className="um-menu-item tone-ok" onClick={() => askRestore(u)}>Restore account…</button>
                 )}
                 <div className="um-menu-sep" />
+                {atLeast(myTier, 'ceo') && (
+                  <Link role="menuitem" className="um-menu-item" style={{ textDecoration: 'none' }} href={`/user-earnings?user=${u.id}`}>Earnings history</Link>
+                )}
                 <button type="button" role="menuitem" className="um-menu-item" onClick={() => void copy(String(u.id), 'User ID')}>Copy user ID</button>
                 {u.email && (
                   <button type="button" role="menuitem" className="um-menu-item" onClick={() => void copy(u.email!, 'Email')}>Copy email</button>

@@ -33,6 +33,7 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
     items: [
       { name: 'Coin Packages', href: '/packages', keywords: 'recharge price razorpay buy coins' },
       { name: 'Transactions', href: '/transactions', keywords: 'payments ledger refund' },
+      { name: 'User Earnings', href: '/user-earnings', keywords: 'reward history income earned coins cash user' },
       { name: 'Withdrawals', href: '/withdrawals', keywords: 'cash out payout' },
       { name: 'Rates & Commissions', href: '/rates', keywords: 'fee percent exchange' },
     ],

@@ -54,6 +54,7 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/recharge-levels': 'superadmin',
   '/withdrawals': 'ceo',
   '/transactions': 'ceo',
+  '/user-earnings': 'ceo',
   '/packages': 'ceo',
   '/coin-sellers': 'ceo',
   '/coin-sellers/history': 'ceo',
