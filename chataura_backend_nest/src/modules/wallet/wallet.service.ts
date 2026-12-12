@@ -32,6 +32,7 @@ import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit
 export const RAZORPAY_TIMEOUT_MS = 10_000;
 import { isWholesaleAudience, normalizeSalePrice, splitPackagesForViewer } from './coin-seller.rules';
 import { tierOf } from '../../common/admin-tier';
+import { readUsdPricing, usdPriceFromInr, wantsUsdPrices } from './usd-price.rules';
 import { TtlMemo } from '../../common/cache/ttl-memo';
 
 @Injectable()
@@ -86,14 +87,19 @@ export class WalletService {
       where: { isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
+    // Abroad (the app's "Pay in USD"): rupee packs shown as whole dollars, the same amount initiateRecharge charges.
+    const usd = wantsUsdPrices(country) ? readUsdPricing((await this.getSettings()).extraSettings) : null;
+    const toUsd = (p: { price: unknown; currency: string }) => usd !== null && p.currency.toUpperCase() === 'INR';
     const mapped = pkgs.map((p) => ({
       id: Number(p.id),
       audience: p.audience,
       coins: p.coins,
       coin_amount: p.coins,
-      currency: p.currency,
-      price: Number(p.price),
-      original_price: p.originalPrice ? Number(p.originalPrice) : null,
+      currency: toUsd(p) ? 'USD' : p.currency,
+      price: toUsd(p) ? usdPriceFromInr(Number(p.price), usd!) : Number(p.price),
+      original_price: p.originalPrice
+        ? toUsd(p) ? usdPriceFromInr(Number(p.originalPrice), usd!) : Number(p.originalPrice)
+        : null,
       base_price_inr: p.basePriceInr ? Number(p.basePriceInr) : null,
     }));
     const split = splitPackagesForViewer(mapped, viewer?.role);
@@ -138,7 +144,18 @@ export class WalletService {
     await this.assertCanBuyPackage(userId, pkg.audience);
 
     const currency = (body.currency ?? pkg.currency ?? 'INR').toUpperCase();
-    const amountMinor = Math.round(Number(pkg.price) * 100);
+    if (currency !== 'INR' && currency !== 'USD') {
+      throw new BadRequestException({
+        success: false,
+        error: { code: 'INVALID_CURRENCY', message: 'currency must be INR or USD' },
+      });
+    }
+    // Rupee pack paid in dollars: same whole-dollar price the packages list showed.
+    const price =
+      currency === 'USD' && pkg.currency.toUpperCase() === 'INR'
+        ? usdPriceFromInr(Number(pkg.price), readUsdPricing((await this.getSettings()).extraSettings))
+        : Number(pkg.price);
+    const amountMinor = Math.round(price * 100);
     const placeOfSupply = await this.resolvePlaceOfSupply(userId, body, currency, clientIp);
     const keyId = this.config.get<string>('RAZORPAY_KEY_ID') || 'rzp_test_mock';
 

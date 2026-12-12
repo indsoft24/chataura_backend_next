@@ -46,6 +46,10 @@ export const RATES_PAGE: SettingsPage = {
       { kind: 'num', key: 'gems_per_rupee', label: 'Gems per rupee', min: 1 },
       { kind: 'num', key: 'gems_per_dollar', label: 'Gems per dollar', min: 1 },
     ] },
+    { title: 'Dollar prices (buyers outside India)', superOnly: true, cols: 3, items: [
+      { kind: 'note', text: 'Packs are priced in rupees. A buyer outside India who picks "Pay in USD" pays: rupee price ÷ Rupees per US dollar, plus this markup, rounded up to a whole dollar.' },
+      pct('usd_price_markup_pct', 'Extra on dollar prices', 'For example 10 → a ₹850 pack at 83.5 is $12.'),
+    ] },
     { title: 'Staff commission (default)', hint: 'Share a staff member gets when no personal rate is set for them.', superOnly: true, cols: 3, items: [
       pct('staff_commission_ceo_percent', 'CEO'),
       pct('staff_commission_manager_percent', 'Manager'),

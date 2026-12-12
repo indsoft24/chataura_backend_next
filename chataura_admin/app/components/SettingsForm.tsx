@@ -15,6 +15,7 @@ const DEFAULTS: Record<string, unknown> = {
   min_withdrawal: 100,
   max_withdrawal: 50000,
   inr_per_usd: 83.5,
+  usd_price_markup_pct: 10,
   gems_per_rupee: 10,
   gems_per_dollar: 835,
   gems_per_coin: 10,

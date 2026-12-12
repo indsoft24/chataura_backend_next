@@ -1080,6 +1080,7 @@ export class AdminCatalogService {
         min_withdrawal: extra.min_withdrawal ?? 100,
         max_withdrawal: extra.max_withdrawal ?? 50000,
         inr_per_usd: extra.inr_per_usd ?? 83.5,
+        usd_price_markup_pct: extra.usd_price_markup_pct ?? 10,
         gems_per_rupee: extra.gems_per_rupee ?? 10,
         gems_per_dollar: extra.gems_per_dollar ?? 835,
         min_gems_convert: extra.min_gems_convert ?? 100,
