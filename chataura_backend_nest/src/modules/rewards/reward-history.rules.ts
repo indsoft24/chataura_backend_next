@@ -12,13 +12,15 @@ export const REWARD_CATEGORIES = [
   'bonuses',
   'games',
   'referrals',
+  'recharge',
+  'cash',
 ] as const;
 export type RewardCategory = (typeof REWARD_CATEGORIES)[number];
 
 /** Ledger reward types → category and the title shown for them. */
 export const LEDGER_REWARD_TYPES: Record<
   string,
-  { category: Exclude<RewardCategory, 'rocket'>; title: string }
+  { category: Exclude<RewardCategory, 'rocket' | 'recharge' | 'cash'>; title: string }
 > = {
   ROOM_REWARD: { category: 'rooms', title: 'Room level reward' },
   PARTY_TIER: { category: 'rooms', title: 'Party room stay bonus' },
@@ -37,12 +39,21 @@ export const LEDGER_REWARD_TYPES: Record<
   GAME_SLOT_WIN: { category: 'games', title: 'Lucky Slots win' },
   GAME_LUCKY_FRUIT_WIN: { category: 'games', title: 'Lucky Fruit win' },
   GAME_LUCKY_FRUIT_CHEST: { category: 'games', title: 'Lucky Fruit chest' },
+  BATTLE_REWARD: { category: 'games', title: 'Room battle reward' },
+  BONUS: { category: 'bonuses', title: 'Signup bonus' },
   REFERRAL_REFEREE: { category: 'referrals', title: 'Referral join bonus' },
   REFERRAL_REFERRER: { category: 'referrals', title: 'Referral invite bonus' },
   REFERRAL_MILESTONE: { category: 'referrals', title: 'Referral milestone' },
 };
 
 export const ROCKET_TITLE = 'Rocket reward';
+export const RECHARGE_GIFT_TITLE = 'Recharge gift';
+export const CASH_COMMISSION_TITLE = 'Friend recharge commission';
+export const rechargeLevelTitle = (level: number) =>
+  `Recharge level ${level} reached`;
+
+/** Recharge gifts / recharge levels / cash card: only for apps that send v=2 (old apps can't show them). */
+export const V2_CATEGORIES: readonly RewardCategory[] = ['recharge', 'cash'];
 
 export function isRewardCategory(v: unknown): v is RewardCategory {
   return (
@@ -62,12 +73,25 @@ export function includesRocket(category: RewardCategory | null): boolean {
   return category == null || category === 'rocket';
 }
 
+/** Whether a page for [category] (null = all) reads the [own] category's table. */
+export function includesCategory(
+  category: RewardCategory | null,
+  own: RewardCategory,
+  v2: boolean,
+): boolean {
+  if (V2_CATEGORIES.includes(own) && !v2) return false;
+  return category == null || category === own;
+}
+
 /**
  * Rows from both sources are ordered by (created_at DESC, source DESC, id DESC); the cursor is
  * the last row's key. created_at travels as Postgres text so microseconds survive the trip.
  */
 export const SOURCE_LEDGER = 0;
 export const SOURCE_ROCKET = 1;
+export const SOURCE_RECHARGE_GIFT = 2;
+export const SOURCE_RECHARGE_LEVEL = 3;
+export const SOURCE_CASH = 4;
 
 export type RewardCursor = { at: string; src: number; id: string };
 
@@ -87,7 +111,13 @@ export function decodeCursor(
     if (!Array.isArray(v) || v.length !== 3) return null;
     const [at, src, id] = v as unknown[];
     if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
-    if (src !== SOURCE_LEDGER && src !== SOURCE_ROCKET) return null;
+    if (
+      typeof src !== 'number' ||
+      !Number.isInteger(src) ||
+      src < SOURCE_LEDGER ||
+      src > SOURCE_CASH
+    )
+      return null;
     if (typeof id !== 'string' || !/^\d{1,19}$/.test(id)) return null;
     return { at, src, id };
   } catch {
@@ -183,6 +213,29 @@ export function rocketSubtitle(
   if (lucky) parts.push('Lucky winner');
   else if (rank != null) parts.push(`Rank #${rank}`);
   return parts.length ? parts.join(' · ') : null;
+}
+
+const inr = (v: unknown): string | null => {
+  const n = num(v);
+  if (n == null) return null;
+  return `Rs ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+};
+
+export function rechargeGiftSubtitle(amountInr: unknown): string | null {
+  const a = inr(amountInr);
+  return a ? `You recharged ${a}` : null;
+}
+
+export function rechargeLevelSubtitle(totalInr: unknown): string | null {
+  const a = inr(totalInr);
+  return a ? `Total recharge ${a}` : null;
+}
+
+/** Cash card level 1 = a friend you invited; 2+ = their friends. */
+export function cashSubtitle(level: unknown): string | null {
+  const l = num(level);
+  if (l == null) return null;
+  return l <= 1 ? 'Your invited friend recharged' : `Level ${l} friend recharged`;
 }
 
 /** Start of "today" and "this month" for a client UTC offset (minutes, e.g. 330 for IST). */

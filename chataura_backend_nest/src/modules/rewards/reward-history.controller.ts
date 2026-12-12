@@ -19,6 +19,7 @@ export class RewardHistoryController {
     @Query('category') category?: string,
     @Query('tz_offset') tzOffset?: string,
     @Query('fresh') fresh?: string,
+    @Query('v') v?: string,
   ) {
     return this.rewards.history(user.id, {
       cursor,
@@ -26,6 +27,7 @@ export class RewardHistoryController {
       category: isRewardCategory(category) ? category : null,
       tzOffsetMinutes: parseTzOffset(tzOffset),
       fresh: fresh === '1' || fresh === 'true',
+      v2: Number(v) >= 2,
     });
   }
 }

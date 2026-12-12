@@ -1,5 +1,9 @@
 import {
   LEDGER_REWARD_TYPES,
+  cashSubtitle,
+  includesCategory,
+  rechargeGiftSubtitle,
+  rechargeLevelSubtitle,
   decodeCursor,
   encodeCursor,
   includesRocket,
@@ -33,6 +37,7 @@ describe('reward history rules', () => {
 
   it('category filters pick only that category; rocket reads no ledger types', () => {
     expect(ledgerTypesFor('games').sort()).toEqual([
+      'BATTLE_REWARD',
       'GAME_GREEDY_WIN',
       'GAME_LUCKY77_WIN',
       'GAME_LUCKY_FRUIT_CHEST',
@@ -60,7 +65,9 @@ describe('reward history rules', () => {
     const bad = (v: unknown) =>
       Buffer.from(JSON.stringify(v)).toString('base64url');
     expect(decodeCursor(bad(['x', 0, '1']))).toBeNull();
-    expect(decodeCursor(bad([c.at, 2, '1']))).toBeNull();
+    expect(decodeCursor(bad([c.at, 5, '1']))).toBeNull();
+    expect(decodeCursor(bad([c.at, 1.5, '1']))).toBeNull();
+    expect(decodeCursor(bad([c.at, 4, '9']))).toEqual({ at: c.at, src: 4, id: '9' });
     expect(decodeCursor(bad([c.at, 0, "1'; DROP TABLE users"]))).toBeNull();
   });
 
@@ -119,5 +126,27 @@ describe('reward history rules', () => {
     expect(parseTzOffset('abc')).toBe(330);
     expect(parseTzOffset('-300')).toBe(-300);
     expect(parseTzOffset('99999')).toBe(840);
+  });
+
+  it('recharge and cash rows only for v2 apps; battle and signup bonus are rewards', () => {
+    expect(includesCategory(null, 'recharge', false)).toBe(false);
+    expect(includesCategory(null, 'cash', true)).toBe(true);
+    expect(includesCategory('games', 'cash', true)).toBe(false);
+    expect(includesCategory('cash', 'cash', true)).toBe(true);
+    expect(includesCategory(null, 'rooms', false)).toBe(true);
+    expect(ledgerTypesFor('recharge')).toEqual([]);
+    expect(ledgerTypesFor('cash')).toEqual([]);
+    expect(LEDGER_REWARD_TYPES.BATTLE_REWARD.category).toBe('games');
+    expect(LEDGER_REWARD_TYPES.BONUS.title).toBe('Signup bonus');
+  });
+
+  it('recharge / cash subtitles come only from stored values', () => {
+    expect(rechargeGiftSubtitle('500.00')).toBe('You recharged Rs 500');
+    expect(rechargeGiftSubtitle('99.5')).toBe('You recharged Rs 99.50');
+    expect(rechargeGiftSubtitle(null)).toBeNull();
+    expect(rechargeLevelSubtitle(1500)).toBe('Total recharge Rs 1500');
+    expect(cashSubtitle(1)).toBe('Your invited friend recharged');
+    expect(cashSubtitle(3)).toBe('Level 3 friend recharged');
+    expect(cashSubtitle(null)).toBeNull();
   });
 });

@@ -3,19 +3,29 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import {
+  CASH_COMMISSION_TITLE,
   LEDGER_REWARD_TYPES,
+  RECHARGE_GIFT_TITLE,
   REWARD_CATEGORIES,
   ROCKET_TITLE,
   RewardCategory,
   RewardCursor,
+  SOURCE_CASH,
   SOURCE_LEDGER,
+  SOURCE_RECHARGE_GIFT,
+  SOURCE_RECHARGE_LEVEL,
   SOURCE_ROCKET,
+  cashSubtitle,
   decodeCursor,
   encodeCursor,
+  includesCategory,
   includesRocket,
   ledgerSubtitle,
   ledgerTypesFor,
   periodStarts,
+  rechargeGiftSubtitle,
+  rechargeLevelSubtitle,
+  rechargeLevelTitle,
   rocketSubtitle,
   sameTimeRule,
 } from './reward-history.rules';
@@ -39,10 +49,36 @@ type RewardRow = {
   rocket_room_id: string | null;
   rocket_rank: number | null;
   rocket_kind: string | null;
+  bar_id: bigint | null;
+  bar_name: string | null;
+  bar_days: number | null;
+  bar_image_url: string | null;
+  bar_animation_url: string | null;
+  cash_paise: bigint;
+  forever: boolean;
 };
 
-type Totals = { coins: number; gems: number; xp: number; frames: number };
-const emptyTotals = (): Totals => ({ coins: 0, gems: 0, xp: 0, frames: 0 });
+type Totals = {
+  coins: number;
+  gems: number;
+  xp: number;
+  frames: number;
+  entry_bars: number;
+  cash_paise: number;
+};
+const emptyTotals = (): Totals => ({
+  coins: 0,
+  gems: 0,
+  xp: 0,
+  frames: 0,
+  entry_bars: 0,
+  cash_paise: 0,
+});
+
+/** Columns the ledger / rocket branches don't have (entry bar, cash, forever). */
+const NO_EXTRAS = Prisma.sql`NULL::bigint AS bar_id, NULL::text AS bar_name, NULL::int AS bar_days,
+  NULL::text AS bar_image_url, NULL::text AS bar_animation_url, 0::bigint AS cash_paise,
+  false AS forever`;
 
 const SUMMARY_TTL_SECONDS = 60;
 
@@ -78,11 +114,19 @@ export class RewardHistoryService {
       category: RewardCategory | null;
       tzOffsetMinutes: number;
       fresh?: boolean;
+      /** App understands recharge gifts, entry bars and cash card rows. */
+      v2?: boolean;
     },
   ) {
     const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 20) || 20, 1), 50);
     const cursor = decodeCursor(opts.cursor);
-    const rows = await this.pageRows(userId, opts.category, cursor, limit + 1);
+    const rows = await this.pageRows(
+      userId,
+      opts.category,
+      cursor,
+      limit + 1,
+      opts.v2 === true,
+    );
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
 
@@ -111,6 +155,7 @@ export class RewardHistoryService {
     category: RewardCategory | null,
     cursor: RewardCursor | null,
     take: number,
+    v2: boolean,
   ): Promise<RewardRow[]> {
     const branches: Prisma.Sql[] = [];
     const types = ledgerTypesFor(category);
@@ -125,7 +170,7 @@ export class RewardHistoryService {
                0 AS xp, NULL::bigint AS frame_id, NULL::text AS frame_name,
                NULL::int AS frame_days, NULL::text AS frame_image_url,
                NULL::text AS frame_animation_url, NULL::uuid AS rocket_room_id,
-               NULL::int AS rocket_rank, NULL::text AS rocket_kind
+               NULL::int AS rocket_rank, NULL::text AS rocket_kind, ${NO_EXTRAS}
         FROM coin_transactions ct
         WHERE ct.user_id = ${userId}
           AND ct.type IN (${Prisma.join(types)})
@@ -149,13 +194,78 @@ export class RewardHistoryService {
                CASE WHEN rr.kind = 'LUCKY' THEN NULL
                     ELSE COALESCE(rr.rank, (SELECT COUNT(*)::int FROM rocket_rewards o
                       WHERE o.launch_id = rr.launch_id AND o.id <= rr.id)) END AS rocket_rank,
-               rr.kind AS rocket_kind
+               rr.kind AS rocket_kind, ${NO_EXTRAS}
         FROM rocket_rewards rr
         JOIN rocket_launches rl ON rl.id = rr.launch_id
         LEFT JOIN frames f ON f.id = rr.frame_id
         WHERE rr.user_id = ${userId}
           ${this.cursorFilter(Prisma.sql`rl.created_at`, Prisma.sql`rr.id`, SOURCE_ROCKET, cursor)}
         ORDER BY rl.created_at DESC, rr.id DESC
+        LIMIT ${take}
+      )`);
+    }
+
+    if (includesCategory(category, 'recharge', v2)) {
+      // First / big recharge gifts. frame_days / entry_bar_days 0 = already owned for good.
+      branches.push(Prisma.sql`(
+        SELECT ${SOURCE_RECHARGE_GIFT}::int AS src, l.id, l.created_at,
+               l.created_at::text AS created_at_text, 'RECHARGE_GIFT' AS type,
+               NULL::text AS title, jsonb_build_object('amount_inr', l.amount_inr) AS meta,
+               0::bigint AS coins, 0::bigint AS gems, 0 AS xp,
+               l.frame_id, f.name AS frame_name, NULLIF(l.frame_days, 0) AS frame_days,
+               f.image_url AS frame_image_url, f.animation_url AS frame_animation_url,
+               NULL::uuid AS rocket_room_id, NULL::int AS rocket_rank, NULL::text AS rocket_kind,
+               l.entry_bar_id AS bar_id, b.name AS bar_name,
+               NULLIF(l.entry_bar_days, 0) AS bar_days, b.image_url AS bar_image_url,
+               b.animation_url AS bar_animation_url, 0::bigint AS cash_paise, false AS forever
+        FROM recharge_reward_lots l
+        LEFT JOIN frames f ON f.id = l.frame_id
+        LEFT JOIN entry_bars b ON b.id = l.entry_bar_id
+        WHERE l.user_id = ${userId} AND l.status = 'granted'
+          ${this.cursorFilter(Prisma.sql`l.created_at`, Prisma.sql`l.id`, SOURCE_RECHARGE_GIFT, cursor)}
+        ORDER BY l.created_at DESC, l.id DESC
+        LIMIT ${take}
+      )`);
+      // Recharge levels: items are given for good.
+      branches.push(Prisma.sql`(
+        SELECT ${SOURCE_RECHARGE_LEVEL}::int AS src, g.id, g.created_at,
+               g.created_at::text AS created_at_text, 'RECHARGE_LEVEL' AS type,
+               NULL::text AS title,
+               jsonb_build_object('level', g.level, 'total_inr', g.total_inr) AS meta,
+               0::bigint AS coins, 0::bigint AS gems, 0 AS xp,
+               g.frame_id, f.name AS frame_name, NULL::int AS frame_days,
+               f.image_url AS frame_image_url, f.animation_url AS frame_animation_url,
+               NULL::uuid AS rocket_room_id, NULL::int AS rocket_rank, NULL::text AS rocket_kind,
+               g.entry_bar_id AS bar_id, b.name AS bar_name, NULL::int AS bar_days,
+               b.image_url AS bar_image_url, b.animation_url AS bar_animation_url,
+               0::bigint AS cash_paise, true AS forever
+        FROM recharge_level_grants g
+        LEFT JOIN frames f ON f.id = g.frame_id
+        LEFT JOIN entry_bars b ON b.id = g.entry_bar_id
+        WHERE g.user_id = ${userId}
+          ${this.cursorFilter(Prisma.sql`g.created_at`, Prisma.sql`g.id`, SOURCE_RECHARGE_LEVEL, cursor)}
+        ORDER BY g.created_at DESC, g.id DESC
+        LIMIT ${take}
+      )`);
+    }
+
+    if (includesCategory(category, 'cash', v2)) {
+      // Cash card commission (rupees) from friends' recharges.
+      branches.push(Prisma.sql`(
+        SELECT ${SOURCE_CASH}::int AS src, c.id, c.created_at,
+               c.created_at::text AS created_at_text, 'CASH_COMMISSION' AS type,
+               NULL::text AS title, jsonb_build_object('level', c.level) AS meta,
+               0::bigint AS coins, 0::bigint AS gems, 0 AS xp,
+               NULL::bigint AS frame_id, NULL::text AS frame_name, NULL::int AS frame_days,
+               NULL::text AS frame_image_url, NULL::text AS frame_animation_url,
+               NULL::uuid AS rocket_room_id, NULL::int AS rocket_rank, NULL::text AS rocket_kind,
+               NULL::bigint AS bar_id, NULL::text AS bar_name, NULL::int AS bar_days,
+               NULL::text AS bar_image_url, NULL::text AS bar_animation_url,
+               c.amount_paise AS cash_paise, false AS forever
+        FROM cash_card_ledger c
+        WHERE c.user_id = ${userId} AND c.kind = 'EARN' AND c.amount_paise > 0
+          ${this.cursorFilter(Prisma.sql`c.created_at`, Prisma.sql`c.id`, SOURCE_CASH, cursor)}
+        ORDER BY c.created_at DESC, c.id DESC
         LIMIT ${take}
       )`);
     }
@@ -227,7 +337,64 @@ export class RewardHistoryService {
       tiers.map((t) => [t.id.toString(), t.durationMinutes]),
     );
 
+    const frameOf = (r: RewardRow) =>
+      r.frame_id != null
+        ? {
+            id: Number(r.frame_id),
+            name: r.frame_name,
+            days: r.frame_days,
+            forever: r.forever,
+            image_url: r.frame_image_url,
+            animation_url: r.frame_animation_url,
+          }
+        : null;
+    const barOf = (r: RewardRow) =>
+      r.bar_id != null
+        ? {
+            id: Number(r.bar_id),
+            name: r.bar_name,
+            days: r.bar_days,
+            forever: r.forever,
+            image_url: r.bar_image_url,
+            animation_url: r.bar_animation_url,
+          }
+        : null;
+    const base = (r: RewardRow) => ({
+      coins: Number(r.coins),
+      gems: Number(r.gems),
+      xp: r.xp,
+      frame: frameOf(r),
+      entry_bar: barOf(r),
+      cash_paise: Number(r.cash_paise),
+      created_at: r.created_at.toISOString(),
+    });
+
     return rows.map((r) => {
+      if (r.src === SOURCE_RECHARGE_GIFT || r.src === SOURCE_RECHARGE_LEVEL) {
+        const m = meta(r);
+        const level = r.src === SOURCE_RECHARGE_LEVEL ? Number(m?.level) : null;
+        return {
+          id: `${r.src === SOURCE_RECHARGE_GIFT ? 'rgift' : 'rlevel'}_${r.id}`,
+          category: 'recharge' as const,
+          type: r.type,
+          title: level != null ? rechargeLevelTitle(level) : RECHARGE_GIFT_TITLE,
+          subtitle:
+            level != null
+              ? rechargeLevelSubtitle(m?.total_inr)
+              : rechargeGiftSubtitle(m?.amount_inr),
+          ...base(r),
+        };
+      }
+      if (r.src === SOURCE_CASH) {
+        return {
+          id: `cash_${r.id}`,
+          category: 'cash' as const,
+          type: r.type,
+          title: CASH_COMMISSION_TITLE,
+          subtitle: cashSubtitle(meta(r)?.level),
+          ...base(r),
+        };
+      }
       const createdAt = r.created_at.toISOString();
       if (r.src === SOURCE_ROCKET) {
         const room = r.rocket_room_id
@@ -252,6 +419,8 @@ export class RewardHistoryService {
                   animation_url: r.frame_animation_url,
                 }
               : null,
+          entry_bar: null,
+          cash_paise: 0,
           created_at: createdAt,
         };
       }
@@ -276,6 +445,8 @@ export class RewardHistoryService {
         gems: Number(r.gems),
         xp: 0,
         frame: null,
+        entry_bar: null,
+        cash_paise: 0,
         created_at: createdAt,
       };
     });
@@ -290,7 +461,7 @@ export class RewardHistoryService {
     tzOffsetMinutes: number,
     fresh: boolean,
   ) {
-    const key = `rewards:summary:${userId}:${tzOffsetMinutes}`;
+    const key = `rewards:summary:v2:${userId}:${tzOffsetMinutes}`;
     const client = this.redis.getClient();
     if (!fresh) {
       const cached = await client.get(key).catch(() => null);
@@ -312,7 +483,7 @@ export class RewardHistoryService {
   private async buildSummary(userId: bigint, tzOffsetMinutes: number) {
     const { today, month } = periodStarts(new Date(), tzOffsetMinutes);
     const types = ledgerTypesFor(null);
-    const [ledger, rocket] = await Promise.all([
+    const [ledger, rocket, extras] = await Promise.all([
       this.prisma.$queryRaw<
         Array<{
           type: string;
@@ -362,6 +533,42 @@ export class RewardHistoryService {
         FROM rocket_rewards rr
         JOIN rocket_launches rl ON rl.id = rr.launch_id
         WHERE rr.user_id = ${userId}`,
+      // Recharge gifts + levels (items) and cash card commission, one row per source.
+      this.prisma.$queryRaw<
+        Array<{
+          cat: 'recharge' | 'cash';
+          n: number;
+          frames: number;
+          bars: number;
+          cash: bigint;
+          frames_today: number;
+          bars_today: number;
+          cash_today: bigint;
+          frames_month: number;
+          bars_month: number;
+          cash_month: bigint;
+        }>
+      >`
+        WITH x AS (
+          SELECT 'recharge' AS cat, created_at, frame_id, entry_bar_id, 0::bigint AS paise
+            FROM recharge_reward_lots WHERE user_id = ${userId} AND status = 'granted'
+          UNION ALL
+          SELECT 'recharge', created_at, frame_id, entry_bar_id, 0::bigint
+            FROM recharge_level_grants WHERE user_id = ${userId}
+          UNION ALL
+          SELECT 'cash', created_at, NULL::bigint, NULL::bigint, amount_paise
+            FROM cash_card_ledger WHERE user_id = ${userId} AND kind = 'EARN' AND amount_paise > 0
+        )
+        SELECT cat, COUNT(*)::int AS n,
+               COUNT(frame_id)::int AS frames, COUNT(entry_bar_id)::int AS bars,
+               COALESCE(SUM(paise), 0)::bigint AS cash,
+               COUNT(frame_id) FILTER (WHERE created_at >= ${today})::int AS frames_today,
+               COUNT(entry_bar_id) FILTER (WHERE created_at >= ${today})::int AS bars_today,
+               COALESCE(SUM(paise) FILTER (WHERE created_at >= ${today}), 0)::bigint AS cash_today,
+               COUNT(frame_id) FILTER (WHERE created_at >= ${month})::int AS frames_month,
+               COUNT(entry_bar_id) FILTER (WHERE created_at >= ${month})::int AS bars_month,
+               COALESCE(SUM(paise) FILTER (WHERE created_at >= ${month}), 0)::bigint AS cash_month
+        FROM x GROUP BY cat`,
     ]);
 
     const periods = {
@@ -402,6 +609,22 @@ export class RewardHistoryService {
       add(periods.all, rk.coins, rk.xp, rk.frames);
       add(periods.today, rk.coins_today, rk.xp_today, rk.frames_today);
       add(periods.month, rk.coins_month, rk.xp_month, rk.frames_month);
+    }
+    for (const e of extras) {
+      Object.assign(categories[e.cat], {
+        count: e.n,
+        frames: e.frames,
+        entry_bars: e.bars,
+        cash_paise: Number(e.cash),
+      });
+      const add = (t: Totals, f: number, b: number, c: bigint) => {
+        t.frames += f;
+        t.entry_bars += b;
+        t.cash_paise += Number(c);
+      };
+      add(periods.all, e.frames, e.bars, e.cash);
+      add(periods.today, e.frames_today, e.bars_today, e.cash_today);
+      add(periods.month, e.frames_month, e.bars_month, e.cash_month);
     }
     return { ...periods, categories };
   }
