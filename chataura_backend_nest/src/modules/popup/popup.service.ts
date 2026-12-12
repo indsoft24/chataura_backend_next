@@ -44,10 +44,11 @@ export class PopupService {
 
   // ---- app ----
 
-  /** The popup to show now (and counted as shown), or null. Called when the app opens. */
+  /** The popup to show now (and counted as shown), or null. Called when the app opens.
+   *  `enabled` tells the app the old home sale popup must stay quiet (one popup system at a time). */
   async next(userId: bigint) {
     const s = popupSettings((await cachedAdminSettings(this.prisma))?.extraSettings);
-    if (!s.enabled) return { popup: null };
+    if (!s.enabled) return { enabled: false, popup: null };
     const now = new Date();
     const [v] = await this.prisma.$queryRaw<
       { balance: bigint; paid: number; last_paid: Date | null; today: number; last_shown: Date | null }[]
@@ -58,7 +59,7 @@ export class PopupService {
         (SELECT COUNT(*)::int FROM app_popup_views WHERE user_id = u.id AND created_at >= ${istDayStart(now)}) AS today,
         (SELECT MAX(created_at) FROM app_popup_views WHERE user_id = u.id) AS last_shown
       FROM users u WHERE u.id = ${userId}`;
-    if (!v) return { popup: null };
+    if (!v) return { enabled: true, popup: null };
     const viewer: Viewer = {
       balance: BigInt(v.balance),
       paidCount: v.paid,
@@ -66,7 +67,7 @@ export class PopupService {
       shownToday: v.today,
       lastShownAt: v.last_shown,
     };
-    if (!mayShowAny(s, viewer, now)) return { popup: null };
+    if (!mayShowAny(s, viewer, now)) return { enabled: true, popup: null };
 
     const popups = await this.prisma.appPopup.findMany({
       where: {
@@ -86,6 +87,7 @@ export class PopupService {
       }
       await this.prisma.appPopupView.create({ data: { userId, popupId: p.id } });
       return {
+        enabled: true,
         popup: {
           id: Number(p.id),
           type: p.type,
@@ -97,7 +99,7 @@ export class PopupService {
         },
       };
     }
-    return { popup: null };
+    return { enabled: true, popup: null };
   }
 
   /** Active offer packages of a popup that this user may still buy, with their extras. */
