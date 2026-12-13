@@ -1,4 +1,4 @@
-import { PRESETS, buildStrip, evaluate, exactRtp, lineMultiplier, validBetLevels, WILD } from './slot.rules';
+import { PRESETS, buildStrip, evaluate, exactRtp, lineMultiplier, readSlotSettings, validBetLevels, WILD } from './slot.rules';
 
 describe('slot rules', () => {
   it('strips hold exactly the preset counts', () => {
@@ -10,7 +10,14 @@ describe('slot rules', () => {
   });
 
   it('each preset returns its advertised RTP', () => {
-    for (const [pct, counts] of Object.entries(PRESETS)) expect(exactRtp(counts) * 100).toBeCloseTo(Number(pct), 0);
+    for (const [pct, counts] of Object.entries(PRESETS)) {
+      expect(exactRtp(counts) * 100).toBeCloseTo(Number(pct), 0);
+      expect(exactRtp(counts)).toBeLessThanOrEqual(0.9);
+    }
+  });
+
+  it('a saved 94 / 96 % preset reads as 90', () => {
+    expect(readSlotSettings({ slot_rtp_preset: 96 }).rtpPreset).toBe(90);
   });
 
   it('lines: wild substitutes, cherry pair, mismatch', () => {

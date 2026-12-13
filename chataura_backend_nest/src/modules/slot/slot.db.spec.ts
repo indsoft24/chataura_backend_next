@@ -56,6 +56,7 @@ run('slot money flow (real DB)', () => {
     for (const patch of [
       { slot_rtp_preset: 99 },
       { slot_rtp_preset: '97' },
+      { slot_rtp_preset: 96 },
       { slot_bet_levels: [] },
       { slot_bet_levels: [7] },
       { slot_bet_levels: [50_000, 10_000] },
@@ -66,9 +67,9 @@ run('slot money flow (real DB)', () => {
       { slot_big_win_x: 1.5 },
     ])
       await expect(svc.updateSettings(patch, uid)).rejects.toBeTruthy();
-    const ok = await svc.updateSettings({ slot_rtp_preset: 96, slot_big_win_x: 20 }, uid);
-    expect(ok.slot_rtp_preset).toBe(96);
+    const ok = await svc.updateSettings({ slot_rtp_preset: 90, slot_big_win_x: 20 }, uid);
+    expect(ok.slot_rtp_preset).toBe(90);
     expect(ok.slot_enabled).toBe(true); // a partial update keeps the other values
-    await svc.updateSettings({ slot_rtp_preset: 94, slot_big_win_x: 10 }, uid);
+    await svc.updateSettings({ slot_rtp_preset: 90, slot_big_win_x: 10 }, uid);
   });
 });

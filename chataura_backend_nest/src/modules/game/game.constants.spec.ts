@@ -2,6 +2,7 @@ import {
   GREEDY_ITEMS,
   LUCKY77_OPTIONS,
   lucky77ComboError,
+  maxReturn,
   pickWeighted,
   withWeights,
 } from './game.constants';
@@ -42,9 +43,9 @@ describe('game RNG weights', () => {
 });
 
 describe('lucky77 odds', () => {
-  it('77 lands about once every 11 rounds; fruits split the rest evenly', () => {
+  it('77 lands in 11% of rounds; fruits split the rest evenly', () => {
     const total = Object.values(LUCKY77_OPTIONS).reduce((s, o) => s + o.weight, 0);
-    expect(LUCKY77_OPTIONS.lucky_77.weight / total).toBeCloseTo(0.09, 3);
+    expect(LUCKY77_OPTIONS.lucky_77.weight / total).toBeCloseTo(0.11, 3);
     expect(LUCKY77_OPTIONS.watermelon.weight).toBe(LUCKY77_OPTIONS.plum.weight);
   });
 });
@@ -74,11 +75,11 @@ describe('lucky77 bet combinations', () => {
 });
 
 describe('withWeights (database odds)', () => {
-  const g = { carrot: 1975, tomato: 1975, corn: 1975, chilli: 1975, chicken: 2111, cow: 3800, crab: 6333, fish: 9500 };
+  const g = Object.fromEntries(Object.entries(GREEDY_ITEMS).map(([k, v]) => [k, v.weight]));
   it('replaces weights, keeps multipliers', () => {
-    const out = withWeights(GREEDY_ITEMS, { ...g, chicken: 100 });
-    expect(out.chicken).toEqual({ multiplier: 45, weight: 100 });
-    expect(out.cow.multiplier).toBe(25);
+    const out = withWeights(GREEDY_ITEMS, { ...g, cow: 388 });
+    expect(out.cow).toEqual({ multiplier: 25, weight: 388 });
+    expect(out.chicken.multiplier).toBe(45);
   });
   it.each([
     ['missing', undefined],
@@ -88,6 +89,7 @@ describe('withWeights (database odds)', () => {
     ['zero weight', { ...g, cow: 0 }],
     ['fraction', { ...g, cow: 1.5 }],
     ['string', { ...g, cow: '5' }],
+    ['pays back more than the built-in odds', { ...g, carrot: 1975 }],
   ])('ignores a bad entry: %s', (_n, bad) => {
     expect(withWeights(GREEDY_ITEMS, bad)).toBe(GREEDY_ITEMS);
   });
@@ -95,5 +97,12 @@ describe('withWeights (database odds)', () => {
     const out = withWeights(LUCKY77_OPTIONS, { lucky_77: 11111, watermelon: 44444, plum: 44445 });
     expect(out.lucky_77.weight).toBe(11111);
     expect(out.lucky_77.multiplier).toBe(8);
+  });
+  it('rejects lucky77 odds that pay back over 90% (the old 91% fruits)', () => {
+    expect(withWeights(LUCKY77_OPTIONS, { lucky_77: 900, watermelon: 4550, plum: 4550 })).toBe(LUCKY77_OPTIONS);
+  });
+  it('built-in odds keep at least a 10% edge (Greedy: the most its multipliers allow)', () => {
+    expect(maxReturn(LUCKY77_OPTIONS)).toBeLessThanOrEqual(0.9);
+    expect(maxReturn(GREEDY_ITEMS)).toBeLessThan(0.973);
   });
 });

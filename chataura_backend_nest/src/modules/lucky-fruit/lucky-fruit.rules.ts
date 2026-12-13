@@ -10,19 +10,25 @@ export const LF_KEYS = {
   chestRewards: 'lucky_fruit_chest_rewards',
 } as const;
 
-/** Perimeter order, clockwise. multiplier 0 = bonus tile (cannot be bet on). */
+/**
+ * Perimeter order, clockwise. multiplier 0 = bonus tile (cannot be bet on).
+ * Every fruit returns 88.5–89% with the default 20% bonus pay. Every tile pays someone, so the house edge
+ * comes from the bonus tiles (16% of rounds) paying lit fruits only part of their multiplier.
+ */
 export const LF_ITEMS: Record<string, { multiplier: number; weight: number }> = {
-  orange: { multiplier: 5, weight: 1879 },
-  lemon: { multiplier: 5, weight: 1879 },
-  grape: { multiplier: 5, weight: 1878 },
-  cherry: { multiplier: 5, weight: 1878 },
-  super_lucky: { multiplier: 0, weight: 100 },
-  apple: { multiplier: 10, weight: 928 },
-  watermelon: { multiplier: 15, weight: 611 },
-  mango: { multiplier: 25, weight: 358 },
-  strawberry: { multiplier: 45, weight: 189 },
-  lucky: { multiplier: 0, weight: 300 },
+  orange: { multiplier: 5, weight: 1680 },
+  lemon: { multiplier: 5, weight: 1680 },
+  grape: { multiplier: 5, weight: 1680 },
+  cherry: { multiplier: 5, weight: 1680 },
+  super_lucky: { multiplier: 0, weight: 400 },
+  apple: { multiplier: 10, weight: 795 },
+  watermelon: { multiplier: 15, weight: 500 },
+  mango: { multiplier: 25, weight: 264 },
+  strawberry: { multiplier: 45, weight: 107 },
+  lucky: { multiplier: 0, weight: 1214 },
 };
+/** Most a player may get back (%), fruit odds plus daily chests: the platform keeps at least 10%. */
+export const LF_MAX_RETURN_PCT = 90;
 export const LF_FRUITS = Object.keys(LF_ITEMS).filter((k) => LF_ITEMS[k].multiplier > 0);
 /** How many fruits light up for each bonus tile. */
 export const LF_BONUS_COUNT: Record<string, number> = { lucky: 2, super_lucky: 3 };
@@ -72,13 +78,34 @@ export function readSettings(extra: Record<string, unknown> | null | undefined):
   const odds = withWeights(LF_ITEMS, e[LF_KEYS.weights]);
   const pct = Number(e[LF_KEYS.bonusPct]);
   const max = Number(e[LF_KEYS.maxRoundBet]);
-  return {
+  const s = {
     enabled: e[LF_KEYS.enabled] === true,
     weights: Object.fromEntries(Object.entries(odds).map(([k, v]) => [k, v.weight])),
     bonusPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : LF_DEFAULTS.bonusPct,
     maxRoundBet: Number.isSafeInteger(max) && max >= 1000 && max <= 1_000_000_000 ? max : LF_DEFAULTS.maxRoundBet,
     chestRewards: validChestRewards(e[LF_KEYS.chestRewards]) ? (e[LF_KEYS.chestRewards] as number[]) : LF_DEFAULTS.chestRewards,
   };
+  // Saved odds from before the 90% cap: fall back to the built-in ones rather than pay out too much.
+  if (returnError(s)) {
+    s.weights = Object.fromEntries(Object.entries(LF_ITEMS).map(([k, v]) => [k, v.weight]));
+    s.bonusPct = LF_DEFAULTS.bonusPct;
+    if (returnError(s)) s.chestRewards = LF_DEFAULTS.chestRewards;
+  }
+  return s;
+}
+
+/** Extra % a player gets back from the daily chests at the worst point (just reaching a target). */
+export function chestReturnPct(chestRewards: number[]): number {
+  let sum = 0;
+  return Math.max(...LF_CHEST_TARGETS.map((t, i) => ((sum += chestRewards[i]) / t) * 100));
+}
+
+/** Why these settings pay back too much, or null. */
+export function returnError(s: Pick<LuckyFruitSettings, 'weights' | 'bonusPct' | 'chestRewards'>): string | null {
+  const fruit = Math.max(...Object.values(rtpByFruit(s)));
+  const total = fruit + chestReturnPct(s.chestRewards);
+  if (total <= LF_MAX_RETURN_PCT) return null;
+  return `Players would get back ${total.toFixed(1)}% (fruit ${fruit.toFixed(1)}% + chests ${(total - fruit).toFixed(1)}%); keep it at ${LF_MAX_RETURN_PCT}% or less`;
 }
 
 export function settingsForApi(s: LuckyFruitSettings) {

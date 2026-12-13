@@ -21,6 +21,7 @@ import {
   istDay,
   istMidnight,
   readSettings,
+  returnError,
   rtpByFruit,
   settingsForApi,
   validChestRewards,
@@ -72,6 +73,12 @@ export class LuckyFruitService {
     if (patch[LF_KEYS.enabled] !== undefined && typeof patch[LF_KEYS.enabled] !== 'boolean') fail('BAD_SETTINGS', 'Enabled must be true or false');
     const next = { ...settingsForApi(await this.settings()) } as Record<string, unknown>;
     for (const k of Object.values(LF_KEYS)) if (patch[k] !== undefined) next[k] = patch[k];
+    const err = returnError({
+      weights: (next[LF_KEYS.weights] ?? {}) as Record<string, number>,
+      bonusPct: Number(next[LF_KEYS.bonusPct]),
+      chestRewards: next[LF_KEYS.chestRewards] as number[],
+    });
+    if (err) fail('BAD_SETTINGS', err);
     const s = readSettings(next);
     const current = await this.prisma.adminSetting.findUnique({ where: { id: 1 } });
     const extra = { ...((current?.extraSettings as Record<string, unknown>) ?? {}), ...settingsForApi(s) };

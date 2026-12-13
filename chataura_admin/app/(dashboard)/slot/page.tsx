@@ -16,7 +16,7 @@ type Settings = {
 export default function SlotPage() {
   const { token } = useAdminAuth();
   const [enabled, setEnabled] = useState(false);
-  const [rtp, setRtp] = useState('94');
+  const [rtp, setRtp] = useState('90');
   const [levels, setLevels] = useState('');
   const [bigWin, setBigWin] = useState('10');
   const [busy, setBusy] = useState(false);
@@ -83,8 +83,6 @@ export default function SlotPage() {
             <Field label="Return to player (RTP)" hint="Share of all bets paid back over many spins. Higher = players win more.">
               <select value={rtp} onChange={(e) => setRtp(e.target.value)}>
                 <option value="90">90%</option>
-                <option value="94">94%</option>
-                <option value="96">96%</option>
               </select>
             </Field>
             <Field label="Big win multiplier" hint="A win of this many times the bet shows the BIG WIN banner.">

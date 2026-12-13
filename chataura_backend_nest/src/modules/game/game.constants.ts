@@ -4,14 +4,16 @@ export const GREEDY_ITEMS: Record<
   string,
   { multiplier: number; weight: number }
 > = {
-  chicken: { multiplier: 45, weight: 200 },
-  cow: { multiplier: 25, weight: 350 },
-  crab: { multiplier: 15, weight: 600 },
-  fish: { multiplier: 10, weight: 950 },
-  carrot: { multiplier: 5, weight: 1975 },
-  tomato: { multiplier: 5, weight: 1975 },
-  corn: { multiplier: 5, weight: 1975 },
-  chilli: { multiplier: 5, weight: 1975 },
+  // Every item returns ~97.2%: the most these multipliers allow (every slot pays, sum of 1/x = 1.029).
+  // shortcut: a 10% edge needs lower multipliers, and the app hard-codes them; change both together.
+  chicken: { multiplier: 45, weight: 216 },
+  cow: { multiplier: 25, weight: 389 },
+  crab: { multiplier: 15, weight: 648 },
+  fish: { multiplier: 10, weight: 971 },
+  carrot: { multiplier: 5, weight: 1944 },
+  tomato: { multiplier: 5, weight: 1944 },
+  corn: { multiplier: 5, weight: 1944 },
+  chilli: { multiplier: 5, weight: 1944 },
 };
 
 export const GREEDY_SALAD = ['carrot', 'tomato', 'corn', 'chilli'];
@@ -23,10 +25,10 @@ export const LUCKY77_OPTIONS: Record<
   string,
   { multiplier: number; weight: number }
 > = {
-  // 77 is the rare big win: ~9% of rounds (about 1 in 11). Fruits share the rest.
-  lucky_77: { multiplier: 8, weight: 900 },
-  watermelon: { multiplier: 2, weight: 4550 },
-  plum: { multiplier: 2, weight: 4550 },
+  // 77 lands in 11% of rounds (returns 88%); each fruit 44.5% (returns 89%): house keeps 11%+.
+  lucky_77: { multiplier: 8, weight: 1100 },
+  watermelon: { multiplier: 2, weight: 4450 },
+  plum: { multiplier: 2, weight: 4450 },
 };
 
 /** Even-money options; a user may back at most one of them per round. */
@@ -67,9 +69,19 @@ export function pickWeighted(
 /** admin_settings.extra_settings keys: { item: weight } for every item of the game. */
 export const GAME_WEIGHT_KEYS = { greedy: 'greedy_weights', lucky77: 'lucky77_weights' } as const;
 
+/** Highest long-run return (0..1) of backing one item every round. */
+export function maxReturn(odds: Record<string, { multiplier: number; weight: number }>): number {
+  const total = Object.values(odds).reduce((s, v) => s + v.weight, 0);
+  return Math.max(...Object.values(odds).map((v) => (v.weight / total) * v.multiplier));
+}
+
+/** Database odds may never pay back more than this (or the built-in odds, if those are higher). */
+export const MAX_RETURN = 0.9;
+
 /**
  * Built-in odds with the weights replaced by the database ones. Multipliers never change (the app shows them).
- * Anything not exactly "every item, weight a whole number 1..10,000,000" is ignored, so a bad entry can't break a round.
+ * Anything not exactly "every item, weight a whole number 1..10,000,000" is ignored, so a bad entry can't break a round;
+ * so is an override that would pay back more than MAX_RETURN on any item.
  */
 export function withWeights<T extends Record<string, { multiplier: number; weight: number }>>(
   base: T,
@@ -85,6 +97,7 @@ export function withWeights<T extends Record<string, { multiplier: number; weigh
     if (typeof w !== 'number' || !Number.isInteger(w) || w < 1 || w > 10_000_000) return base;
     out[k] = { multiplier: base[k].multiplier, weight: w };
   }
+  if (maxReturn(out) > Math.max(MAX_RETURN, maxReturn(base))) return base;
   return out as T;
 }
 

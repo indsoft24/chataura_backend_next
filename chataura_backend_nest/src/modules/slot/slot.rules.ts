@@ -20,17 +20,18 @@ export const LINES: [number, number][][] = [
   [[0, 2], [1, 1], [2, 0]],
 ];
 
-/** Reel symbol counts per stop table (sum 64), tuned so `exactRtp` is 90 / 94 / 96 %. */
+/**
+ * Reel symbol counts per stop table (sum 64), tuned so `exactRtp` is 89.9 %: the platform keeps 10 %+.
+ * The 94 / 96 % tables were removed; a saved 94 / 96 now reads as 90.
+ */
 export const PRESETS: Record<number, number[]> = {
   90: [10, 14, 13, 10, 4, 4, 3, 6],
-  94: [8, 13, 13, 7, 5, 7, 7, 4],
-  96: [9, 11, 13, 10, 7, 5, 3, 6],
 };
 
-export type SlotSettings = { enabled: boolean; rtpPreset: 90 | 94 | 96; betLevels: number[]; bigWinX: number };
+export type SlotSettings = { enabled: boolean; rtpPreset: 90; betLevels: number[]; bigWinX: number };
 export const SLOT_DEFAULTS: SlotSettings = {
   enabled: false,
-  rtpPreset: 94,
+  rtpPreset: 90,
   betLevels: [10_000, 50_000, 100_000, 500_000, 1_000_000, 5_000_000],
   bigWinX: 10,
 };
