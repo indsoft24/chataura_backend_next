@@ -77,8 +77,8 @@ describe('lucky77 bet combinations', () => {
 describe('withWeights (database odds)', () => {
   const g = Object.fromEntries(Object.entries(GREEDY_ITEMS).map(([k, v]) => [k, v.weight]));
   it('replaces weights, keeps multipliers', () => {
-    const out = withWeights(GREEDY_ITEMS, { ...g, cow: 388 });
-    expect(out.cow).toEqual({ multiplier: 25, weight: 388 });
+    const out = withWeights(GREEDY_ITEMS, { ...g, fish: 814 });
+    expect(out.fish).toEqual({ multiplier: 10, weight: 814 });
     expect(out.chicken.multiplier).toBe(45);
   });
   it.each([
@@ -89,7 +89,7 @@ describe('withWeights (database odds)', () => {
     ['zero weight', { ...g, cow: 0 }],
     ['fraction', { ...g, cow: 1.5 }],
     ['string', { ...g, cow: '5' }],
-    ['pays back more than the built-in odds', { ...g, carrot: 1975 }],
+    ['pays back more than the built-in odds', { ...g, carrot: 2600 }],
   ])('ignores a bad entry: %s', (_n, bad) => {
     expect(withWeights(GREEDY_ITEMS, bad)).toBe(GREEDY_ITEMS);
   });
@@ -101,8 +101,8 @@ describe('withWeights (database odds)', () => {
   it('rejects lucky77 odds that pay back over 90% (the old 91% fruits)', () => {
     expect(withWeights(LUCKY77_OPTIONS, { lucky_77: 900, watermelon: 4550, plum: 4550 })).toBe(LUCKY77_OPTIONS);
   });
-  it('built-in odds keep at least a 10% edge (Greedy: the most its multipliers allow)', () => {
+  it('built-in odds keep at least a 10% edge', () => {
     expect(maxReturn(LUCKY77_OPTIONS)).toBeLessThanOrEqual(0.9);
-    expect(maxReturn(GREEDY_ITEMS)).toBeLessThan(0.973);
+    expect(maxReturn(GREEDY_ITEMS)).toBeLessThanOrEqual(0.9);
   });
 });
