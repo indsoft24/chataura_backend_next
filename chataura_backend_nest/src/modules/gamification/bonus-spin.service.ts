@@ -189,7 +189,10 @@ export class BonusSpinService {
     );
     const liveStreak =
       todayClaimed || claimedYesterday ? Math.max(user.streakCount, 0) : 0;
-    const nextDay = Math.min(liveStreak + 1, cfg.daily_streak.rewards.length);
+    // The 7 reward cards repeat: after day 7 the next claim is day 1 again (streak count keeps growing).
+    const cycleLen = Math.max(cfg.daily_streak.rewards.length, 1);
+    const filled = todayClaimed ? ((liveStreak - 1) % cycleLen) + 1 : liveStreak % cycleLen;
+    const nextDay = (liveStreak % cycleLen) + 1;
     const [invited, milestoneClaim, activeSession] =
       await Promise.all([
         this.prisma.user.count({ where: { invitedBy: userId } }),
@@ -212,7 +215,7 @@ export class BonusSpinService {
         days: cfg.daily_streak.rewards.map((coins, i) => ({
           day: i + 1,
           coins,
-          claimed: i < liveStreak,
+          claimed: i < filled,
         })),
       },
       referral_milestone: {
@@ -476,7 +479,7 @@ export class BonusSpinService {
           new Date(Date.now() - 86400000),
         );
         const nextCount = yesterday ? Number(locked.streak_count) + 1 : 1;
-        const idx = Math.min(nextCount, cfg.daily_streak.rewards.length) - 1;
+        const idx = (nextCount - 1) % Math.max(cfg.daily_streak.rewards.length, 1);
         const coins = cfg.daily_streak.rewards[Math.max(idx, 0)] ?? 0;
         await tx.bonusClaim.create({
           data: {
