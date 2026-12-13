@@ -25,6 +25,9 @@ import {
   useToasts,
 } from '@/components/admin-ui';
 
+// The cash card admin service already returns { data }, and the global interceptor wraps it again in { success, data }: unwrap one level.
+const ccApi = <T,>(path: string, token: string, init?: RequestInit) => api<{ data: T }>(path, token, init).then((r) => r.data);
+
 // ─── Types (match backend cash-card-admin.service.ts) ─────────────────────
 
 type Person = {
@@ -274,7 +277,7 @@ function Overview({ token, toast, onUser, onRecharge }: { token: string; toast: 
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const r = await api<{ data: Dashboard }>('/admin/cash-card/dashboard', token);
+      const r = await ccApi<{ data: Dashboard }>('/admin/cash-card/dashboard', token);
       setD(r.data);
     } catch (e) {
       setErr(errorText(e, 'Could not load the dashboard'));
@@ -442,7 +445,7 @@ function ReverseModal({ token, sourceId, onClose, onDone }: { token: string; sou
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ data: ReversePreview }>(`/admin/cash-card/source/${sourceId}/reverse`, token, {
+    ccApi<{ data: ReversePreview }>(`/admin/cash-card/source/${sourceId}/reverse`, token, {
       method: 'POST',
       body: JSON.stringify({ preview: true }),
     })
@@ -454,7 +457,7 @@ function ReverseModal({ token, sourceId, onClose, onDone }: { token: string; sou
     setBusy(true);
     setErr(null);
     try {
-      const r = await api<{ data: { taken_paise: number; shortfall_paise: number } }>(`/admin/cash-card/source/${sourceId}/reverse`, token, {
+      const r = await ccApi<{ data: { taken_paise: number; shortfall_paise: number } }>(`/admin/cash-card/source/${sourceId}/reverse`, token, {
         method: 'POST',
         body: JSON.stringify({ reason: reason.trim() }),
       });
@@ -586,7 +589,7 @@ function MoneyModal({
     setBusy(true);
     setErr(null);
     try {
-      const r = await api<{ data: MoneyPreview }>(path, token, {
+      const r = await ccApi<{ data: MoneyPreview }>(path, token, {
         method: 'POST',
         body: JSON.stringify({ [idKey]: target.id, amount_paise: amount, preview: true }),
       });
@@ -604,7 +607,7 @@ function MoneyModal({
     setBusy(true);
     setErr(null);
     try {
-      const r = await api<{ data: MoneyPreview & { replay?: boolean } }>(path, token, {
+      const r = await ccApi<{ data: MoneyPreview & { replay?: boolean } }>(path, token, {
         method: 'POST',
         body: JSON.stringify({
           [idKey]: target.id,
@@ -709,7 +712,7 @@ function UserLookup({ token, toast, initial, onRecharge, isSuper }: { token: str
       setBusy(true);
       setErr(null);
       try {
-        const r = await api<{ data: UserView }>(`/admin/cash-card/user?q=${encodeURIComponent(term.trim())}`, token);
+        const r = await ccApi<{ data: UserView }>(`/admin/cash-card/user?q=${encodeURIComponent(term.trim())}`, token);
         setView(r.data);
         setReload((n) => n + 1);
       } catch (e) {
@@ -850,7 +853,7 @@ function RechargeLookup({ token, toast, initial, onUser }: { token: string; toas
       setBusy(true);
       setErr(null);
       try {
-        const r = await api<{ data: SourceView }>(`/admin/cash-card/source?q=${encodeURIComponent(term.trim())}`, token);
+        const r = await ccApi<{ data: SourceView }>(`/admin/cash-card/source?q=${encodeURIComponent(term.trim())}`, token);
         setView(r.data);
       } catch (e) {
         setView(null);
@@ -964,7 +967,7 @@ function Sellers({ token, toast, onUser, isSuper }: { token: string; toast: Toas
       const p = new URLSearchParams({ page: String(page) });
       if (term) p.set('q', term);
       if (all) p.set('all', 'true');
-      const r = await api<{ data: Paged<SellerRow> & { coins_per_inr: number } }>(`/admin/cash-card/sellers?${p}`, token);
+      const r = await ccApi<{ data: Paged<SellerRow> & { coins_per_inr: number } }>(`/admin/cash-card/sellers?${p}`, token);
       setData(r.data);
     } catch (e) {
       setErr(errorText(e, 'Could not load sellers'));
@@ -1152,7 +1155,7 @@ function LedgerPanel({
       const p = new URLSearchParams(params);
       p.set('page', String(page));
       p.set('limit', String(limit));
-      const r = await api<{ data: Paged<LedgerItem> }>(`/admin/cash-card/ledger?${p}`, token);
+      const r = await ccApi<{ data: Paged<LedgerItem> }>(`/admin/cash-card/ledger?${p}`, token);
       setData(r.data);
     } catch (e) {
       setErr(errorText(e, 'Could not load history'));
@@ -1165,7 +1168,7 @@ function LedgerPanel({
   async function exportCsv() {
     setExporting(true);
     try {
-      const r = await api<{ data: { csv: string; rows: number; capped: boolean } }>(`/admin/cash-card/ledger/export?${params}`, token);
+      const r = await ccApi<{ data: { csv: string; rows: number; capped: boolean } }>(`/admin/cash-card/ledger/export?${params}`, token);
       await downloadCsv(r.data.csv, `cash-card-history-${new Date().toISOString().slice(0, 10)}.csv`);
       toast('success', r.data.capped ? `Downloaded the newest ${r.data.rows} rows (limit). Narrow the dates for the rest.` : `Downloaded ${r.data.rows} rows.`);
     } catch (e) {
@@ -1297,7 +1300,7 @@ function SettingsPanel({ token, toast }: { token: string; toast: ToastFn }) {
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const r = await api<{ data: { settings: Settings; log: SettingsLog[] } }>('/admin/cash-card/settings', token);
+      const r = await ccApi<{ data: { settings: Settings; log: SettingsLog[] } }>('/admin/cash-card/settings', token);
       take(r.data);
     } catch (e) {
       setErr(errorText(e, 'Could not load settings'));
@@ -1331,7 +1334,7 @@ function SettingsPanel({ token, toast }: { token: string; toast: ToastFn }) {
       ),
       onConfirm: async () => {
         const body = Object.fromEntries(changes.map((k) => [k, next[k]]));
-        const r = await api<{ data: { settings: Settings; log: SettingsLog[] } }>('/admin/cash-card/settings', token, {
+        const r = await ccApi<{ data: { settings: Settings; log: SettingsLog[] } }>('/admin/cash-card/settings', token, {
           method: 'PUT',
           body: JSON.stringify({ settings: body }),
         });
