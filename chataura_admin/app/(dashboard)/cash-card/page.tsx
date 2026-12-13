@@ -190,6 +190,11 @@ function Amount({ paise }: { paise: number }) {
 const STYLES = `
 .cc-muted { color: var(--cp-muted); font-size: 0.8rem; }
 .cc-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cc-tree-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--cp-border, #e5e7eb); }
+.cc-tree-toggle { width: 28px; height: 28px; border: 1px solid var(--cp-border, #e5e7eb); border-radius: 6px; background: transparent; cursor: pointer; font-size: 0.9rem; flex: none; }
+.cc-tree-toggle:disabled { cursor: default; opacity: 0.4; }
+.cc-tree-who { min-width: 220px; flex: 1 1 220px; }
+.cc-tree-stat { font-size: 0.85rem; white-space: nowrap; }
 .cc-who-name { font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; }
 .cc-pos { color: #047857; font-weight: 600; white-space: nowrap; }
 .cc-neg { color: #b91c1c; font-weight: 600; white-space: nowrap; }
@@ -426,6 +431,93 @@ function Overview({ token, toast, onUser, onRecharge }: { token: string; toast: 
         />
       )}
     </>
+  );
+}
+
+// ─── Team tree (one level loaded at a time) ──────────────────────────────
+
+type TeamNode = {
+  user: Person;
+  joined_at: string;
+  direct_count: number;
+  team_count: number;
+  earned_paise: number;
+  balance_paise: number;
+  root_earned_paise: number;
+};
+
+function TeamTree({ token, parentId, root, depth = 1 }: { token: string; parentId: number; root: NonNullable<Person>; depth?: number }) {
+  const [items, setItems] = useState<TeamNode[]>([]);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [busy, setBusy] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+
+  const load = useCallback(
+    async (p: number) => {
+      setBusy(true);
+      setErr(null);
+      try {
+        const r = await ccApi<{ data: { items: TeamNode[]; total: number; has_more: boolean } }>(
+          `/admin/cash-card/team?parent=${parentId}&root=${root.id}&page=${p}`,
+          token,
+        );
+        setItems((prev) => (p === 1 ? r.data.items : [...prev, ...r.data.items]));
+        setTotal(r.data.total);
+        setMore(r.data.has_more);
+        setPage(p);
+      } catch (e) {
+        setErr(errorText(e, 'Could not load the team'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [token, parentId, root.id],
+  );
+  useEffect(() => void load(1), [load]);
+
+  const pad = { paddingLeft: (depth - 1) * 28 };
+  if (err) return <div className="cp-alert is-flush" style={{ marginLeft: pad.paddingLeft }}>{err}</div>;
+  if (!busy && items.length === 0 && depth === 1) return <div className="cc-muted">Nobody joined with this user&apos;s invite yet.</div>;
+  return (
+    <div className="cc-tree">
+      {depth === 1 && total > 0 && <div className="cc-muted" style={{ marginBottom: 8 }}>{total.toLocaleString('en-IN')} people invited directly</div>}
+      {items.map((n) => {
+        const id = n.user?.id ?? 0;
+        const isOpen = !!open[id];
+        return (
+          <div key={id}>
+            <div className="cc-tree-row" style={pad}>
+              <button
+                type="button"
+                className="cc-tree-toggle"
+                disabled={n.direct_count === 0}
+                onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}
+                aria-label={isOpen ? 'Close team' : 'Open team'}
+              >
+                {n.direct_count === 0 ? '·' : isOpen ? '▾' : '▸'}
+              </button>
+              <span className="cp-badge gray">L{depth}</span>
+              <div className="cc-tree-who"><Who p={n.user} sub={`joined ${formatDate(n.joined_at)}`} /></div>
+              <div className="cc-tree-stat"><b>{n.direct_count.toLocaleString('en-IN')}</b> direct · <b>{n.team_count.toLocaleString('en-IN')}</b> team</div>
+              <div className="cc-tree-stat">Card earned <b>{rs(n.earned_paise)}</b> · holds <b>{rs(n.balance_paise)}</b></div>
+              <div className="cc-tree-stat">Earned for {root.name}: <b>{rs(n.root_earned_paise)}</b></div>
+            </div>
+            {isOpen && n.user && <TeamTree token={token} parentId={n.user.id} root={root} depth={depth + 1} />}
+          </div>
+        );
+      })}
+      {busy && <div className="cc-muted" style={pad}>Loading…</div>}
+      {!busy && more && (
+        <div style={pad}>
+          <button type="button" className="cp-btn cp-btn-soft" onClick={() => void load(page + 1)}>
+            Show more ({(total - items.length).toLocaleString('en-IN')} left)
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -808,6 +900,9 @@ function UserLookup({ token, toast, initial, onRecharge, isSuper }: { token: str
               </div>
             </Section>
           </div>
+          <Section title="Team tree" subtitle={`Who joined under whom. Tap ▸ to open a person's team. "Earned for ${view.user.name}" = what this user got from that person and everyone below them.`}>
+            <TeamTree token={token} parentId={view.user.id} root={view.user} />
+          </Section>
           <LedgerPanel key={`${view.user.id}-${reload}`} token={token} toast={toast} fixed={{ user_id: String(view.user.id) }} onRecharge={onRecharge} title="This user's history" />
           {fix && (
             <MoneyModal

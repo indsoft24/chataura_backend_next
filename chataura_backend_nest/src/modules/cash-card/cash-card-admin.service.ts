@@ -462,6 +462,84 @@ export class CashCardAdminService {
     };
   }
 
+  /**
+   * One level of the referral tree: the people `parent` invited, each with their own team size,
+   * their own cash card money, and what `root` (the user being viewed) earned from that whole branch.
+   */
+  async teamChildren(q: Record<string, string | undefined>) {
+    const idOf = (v?: string) => (v && /^\d{1,18}$/.test(v) ? BigInt(v) : null);
+    const parent = idOf(q.parent);
+    if (!parent) cashCardError('VALIDATION_ERROR', 'Missing parent user');
+    const root = idOf(q.root) ?? parent;
+    const page = Math.max(1, Math.floor(Number(q.page) || 1));
+    const PAGE = 50;
+    const [links, total] = await Promise.all([
+      this.prisma.referralLink.findMany({
+        where: { parentId: parent },
+        orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+        skip: (page - 1) * PAGE,
+        take: PAGE,
+      }),
+      this.prisma.referralLink.count({ where: { parentId: parent } }),
+    ]);
+    const ids = links.map((l) => l.userId);
+    if (!ids.length)
+      return { data: { items: [], total, page, has_more: false } };
+    const [people, teams, directs, earned, wallets, fromBranch] =
+      await Promise.all([
+        this.users(ids),
+        this.prisma.referralAncestor.groupBy({
+          by: ['ancestorId'],
+          where: { ancestorId: { in: ids } },
+          _count: { _all: true },
+        }),
+        this.prisma.referralLink.groupBy({
+          by: ['parentId'],
+          where: { parentId: { in: ids } },
+          _count: { _all: true },
+        }),
+        this.prisma.cashCardLedger.groupBy({
+          by: ['userId'],
+          where: { userId: { in: ids }, kind: 'EARN' },
+          _sum: { amountPaise: true },
+        }),
+        this.prisma.cashCardWallet.findMany({ where: { userId: { in: ids } } }),
+        this.prisma.$queryRaw<{ child: bigint; paise: bigint }[]>`
+          SELECT c.id AS child, COALESCE(SUM(l.amount_paise), 0)::bigint AS paise
+            FROM unnest(${ids}::bigint[]) AS c(id)
+            JOIN cash_card_ledger l
+              ON l.user_id = ${root} AND l.kind = 'EARN'
+             AND (l.other_user_id = c.id
+                  OR l.other_user_id IN (SELECT a.user_id FROM referral_ancestors a WHERE a.ancestor_id = c.id))
+           GROUP BY c.id`,
+      ]);
+    const key = (x: bigint) => x.toString();
+    const teamBy = new Map(teams.map((r) => [key(r.ancestorId), r._count._all]));
+    const directBy = new Map(directs.map((r) => [key(r.parentId), r._count._all]));
+    const earnedBy = new Map(earned.map((r) => [key(r.userId), Number(r._sum.amountPaise ?? 0n)]));
+    const walletBy = new Map(wallets.map((w) => [key(w.userId), w]));
+    const branchBy = new Map(fromBranch.map((r) => [key(r.child), Number(r.paise)]));
+    return {
+      data: {
+        items: links.map((l) => {
+          const k = key(l.userId);
+          return {
+            user: person(people.get(k)),
+            joined_at: l.createdAt.toISOString(),
+            direct_count: directBy.get(k) ?? 0,
+            team_count: teamBy.get(k) ?? 0,
+            earned_paise: earnedBy.get(k) ?? 0,
+            balance_paise: Number(this.effective(walletBy.get(k) ?? null)),
+            root_earned_paise: branchBy.get(k) ?? 0,
+          };
+        }),
+        total,
+        page,
+        has_more: page * PAGE < total,
+      },
+    };
+  }
+
   private ledgerWhere(
     q: Record<string, string | undefined>,
   ): Prisma.CashCardLedgerWhereInput {

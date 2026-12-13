@@ -108,6 +108,12 @@ export class CashCardAdminController {
   }
 
   @MinTier('ceo')
+  @Get('team')
+  team(@Query() q: Record<string, string | undefined>) {
+    return this.admin.teamChildren(q);
+  }
+
+  @MinTier('ceo')
   @Get('ledger')
   ledger(@Query() q: Record<string, string | undefined>) {
     return this.admin.ledgerList(q);
