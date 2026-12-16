@@ -1,3 +1,5 @@
+import { Prisma, PrismaClient } from '@prisma/client';
+
 /**
  * Recharge levels: money recharged since the feature went live (Razorpay + coin seller) adds up;
  * passing a level's rupee amount gives that level's permanent rewards (a frame and / or an entry bar).
@@ -78,4 +80,13 @@ export function levelsError(levels: RechargeLevelRow[]): string | null {
 /** Every level the total has reached (the rows themselves). */
 export function levelsReached(levels: RechargeLevelRow[], totalInr: number): RechargeLevelRow[] {
   return levels.filter((l) => totalInr >= l.minInr);
+}
+
+/** Recharge level shown on a profile: highest level reached, 0 while the feature is off. */
+export async function rechargeLevelFor(db: Prisma.TransactionClient | PrismaClient, userId: bigint): Promise<number> {
+  const [row, top] = await Promise.all([
+    db.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } }),
+    db.rechargeLevelGrant.aggregate({ where: { userId }, _max: { level: true } }),
+  ]);
+  return rechargeLevelSettings(row?.extraSettings).enabled ? (top._max.level ?? 0) : 0;
 }
