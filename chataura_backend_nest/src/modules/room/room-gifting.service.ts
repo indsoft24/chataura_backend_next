@@ -296,19 +296,21 @@ export class RoomGiftingService {
           },
           'gift',
         );
+        // Coin sellers get no gems from gifts (they were turning gems into coins to resell).
+        const recvGems = recv.role === 'seller' ? 0n : netGems;
         await tx.user.update({
           where: { id: receiverId },
           data: {
-            gems: { increment: netGems },
+            gems: { increment: recvGems },
             totalEarnedCoins: { increment: netGems },
           },
         });
-        const receiverGemsAfter = BigInt(recv.gems) + netGems;
+        const receiverGemsAfter = BigInt(recv.gems) + recvGems;
         await this.ledger.recordGiftGems(tx, {
           receiverId,
           senderId,
           giftId: gift.id,
-          gems: netGems,
+          gems: recvGems,
           gemsAfter: receiverGemsAfter,
           commission,
           referenceId: ref,
@@ -606,21 +608,23 @@ export class RoomGiftingService {
           currentSender = debitRes.locked;
           finalBalance = debitRes.after;
 
+          const recvLocked = userMap.get(rid.toString())!;
+          // Coin sellers get no gems from gifts (they were turning gems into coins to resell).
+          const recvGems = recvLocked.role === 'seller' ? 0n : perNetGems;
           await tx.user.update({
             where: { id: rid },
             data: {
-              gems: { increment: perNetGems },
+              gems: { increment: recvGems },
               totalEarnedCoins: { increment: perNetGems },
             },
           });
-          const recvLocked = userMap.get(rid.toString())!;
-          const recvGemsAfter = BigInt(recvLocked.gems) + perNetGems;
+          const recvGemsAfter = BigInt(recvLocked.gems) + recvGems;
           userMap.set(rid.toString(), { ...recvLocked, gems: recvGemsAfter });
           await this.ledger.recordGiftGems(tx, {
             receiverId: rid,
             senderId,
             giftId: gift.id,
-            gems: perNetGems,
+            gems: recvGems,
             gemsAfter: recvGemsAfter,
             commission: perCommission,
             referenceId: giftRef,
