@@ -4,16 +4,16 @@ export const GREEDY_ITEMS: Record<
   string,
   { multiplier: number; weight: number }
 > = {
-  // Every item returns ~81.4%, the most these multipliers allow (every slot pays, sum of 1/x = 1.229).
-  // Vegetables were 5x (97.2% at best); the app shows these multipliers, change both together.
-  chicken: { multiplier: 45, weight: 181 },
-  cow: { multiplier: 25, weight: 326 },
-  crab: { multiplier: 15, weight: 542 },
-  fish: { multiplier: 10, weight: 815 },
-  carrot: { multiplier: 4, weight: 2034 },
-  tomato: { multiplier: 4, weight: 2034 },
-  corn: { multiplier: 4, weight: 2034 },
-  chilli: { multiplier: 4, weight: 2034 },
+  // Every item returns ~97.2%: the most these multipliers allow (every slot pays, sum of 1/x = 1.029).
+  // shortcut: a 10% edge needs lower multipliers, and the app hard-codes them; change both together.
+  chicken: { multiplier: 45, weight: 216 },
+  cow: { multiplier: 25, weight: 389 },
+  crab: { multiplier: 15, weight: 648 },
+  fish: { multiplier: 10, weight: 971 },
+  carrot: { multiplier: 5, weight: 1944 },
+  tomato: { multiplier: 5, weight: 1944 },
+  corn: { multiplier: 5, weight: 1944 },
+  chilli: { multiplier: 5, weight: 1944 },
 };
 
 export const GREEDY_SALAD = ['carrot', 'tomato', 'corn', 'chilli'];
