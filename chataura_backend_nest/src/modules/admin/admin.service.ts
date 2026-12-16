@@ -2147,8 +2147,9 @@ export class AdminService {
     const out = new Map<bigint, string>();
     const n = (v: bigint | number) => Number(v).toLocaleString('en-IN');
     const wins = rows.flatMap((r) => {
-      const m = /^(greedy|lucky77)_win_(\d+)$/.exec(r.referenceId ?? '');
-      return m && r.type.endsWith('_WIN') ? [{ r, game: m[1], round: BigInt(m[2]) }] : [];
+      const m = /^(greedy|greedy_xmas|lucky77)_win_(\d+)$/.exec(r.referenceId ?? '');
+      // Both Greedy games keep their bets in greedy_bets.
+      return m && r.type.endsWith('_WIN') ? [{ r, game: m[1] === 'lucky77' ? 'lucky77' : 'greedy', round: BigInt(m[2]) }] : [];
     });
     for (const game of ['greedy', 'lucky77']) {
       const list = wins.filter((w) => w.game === game);

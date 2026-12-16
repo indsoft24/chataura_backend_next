@@ -3,6 +3,7 @@ import { Throttle, seconds } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthUser } from '../../common/decorators/current-user.decorator';
 import { GameService } from './game.service';
+import { greedyGameOf } from './game.constants';
 
 @Controller('game')
 export class GameController {
@@ -10,8 +11,8 @@ export class GameController {
 
   @Throttle({ default: { limit: 240, ttl: seconds(60) } })
   @Get('greedy/state')
-  greedyState(@CurrentUser() user: AuthUser) {
-    return this.games.greedyState(user.id);
+  greedyState(@CurrentUser() user: AuthUser, @Query('game') game?: string) {
+    return this.games.greedyState(user.id, greedyGameOf(game));
   }
 
   // Tap game: 30/min tripped on normal fast tapping (ThrottlerException mid-round).
@@ -20,8 +21,9 @@ export class GameController {
   greedyBet(
     @CurrentUser() user: AuthUser,
     @Body() body: { item: string; amount: number },
+    @Query('game') game?: string,
   ) {
-    return this.games.greedyBet(user.id, body.item, Number(body.amount));
+    return this.games.greedyBet(user.id, body.item, Number(body.amount), greedyGameOf(game));
   }
 
   @Throttle({ default: { limit: 30, ttl: seconds(60) } })
@@ -29,11 +31,13 @@ export class GameController {
   greedyQuick(
     @CurrentUser() user: AuthUser,
     @Body() body: { type: string; chip_amount: number },
+    @Query('game') game?: string,
   ) {
     return this.games.greedyQuickBet(
       user.id,
       body.type,
       Number(body.chip_amount),
+      greedyGameOf(game),
     );
   }
 
@@ -42,18 +46,19 @@ export class GameController {
   greedyResult(
     @CurrentUser() user: AuthUser,
     @Query('round_id') roundId: string,
+    @Query('game') game?: string,
   ) {
-    return this.games.greedyResult(user.id, BigInt(roundId));
+    return this.games.greedyResult(user.id, BigInt(roundId), greedyGameOf(game));
   }
 
   @Get('greedy/history')
-  greedyHistory() {
-    return this.games.greedyHistory(30);
+  greedyHistory(@Query('game') game?: string) {
+    return this.games.greedyHistory(30, greedyGameOf(game));
   }
 
   @Get('greedy/leaderboard')
-  greedyLeaderboard() {
-    return this.games.greedyLeaderboard(20);
+  greedyLeaderboard(@Query('game') game?: string) {
+    return this.games.greedyLeaderboard(20, greedyGameOf(game));
   }
 
   @Throttle({ default: { limit: 240, ttl: seconds(60) } })

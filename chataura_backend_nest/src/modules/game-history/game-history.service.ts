@@ -42,11 +42,11 @@ export class GameHistoryService {
   }
 
   /** One row per user for a settled Greedy / Lucky 77 round (win = any pick hit), set-based so a 100-player round stays one statement. */
-  async recordRound(tx: Tx, game: 'greedy' | 'lucky77', roundId: bigint) {
-    if (game === 'greedy') {
+  async recordRound(tx: Tx, game: 'greedy' | 'greedy_xmas' | 'lucky77', roundId: bigint) {
+    if (game !== 'lucky77') {
       await tx.$executeRaw`
         INSERT INTO game_history (user_id, game, round_ref, total_bet, payout, net, result, detail, settled_at)
-        SELECT b.user_id, 'greedy', b.round_id::text, SUM(b.chip_amount), SUM(b.actual_payout),
+        SELECT b.user_id, ${game}::varchar, b.round_id::text, SUM(b.chip_amount), SUM(b.actual_payout),
           SUM(b.actual_payout) - SUM(b.chip_amount),
           CASE WHEN SUM(b.actual_payout) > 0 THEN 'win' ELSE 'loss' END,
           jsonb_build_object('winning_item', r.winning_item, 'multiplier', r.winning_multiplier,

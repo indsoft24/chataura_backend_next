@@ -1055,6 +1055,8 @@ model UserUnlockedSticker {
 
 model GreedyRound {
   id                BigInt         @id @default(autoincrement())
+  /// greedy = classic, greedy_xmas = Christmas; each has its own round loop.
+  game              String         @default("greedy") @db.VarChar(16)
   phase             GameRoundPhase @default(betting)
   bettingEndsAt     DateTime       @map("betting_ends_at") @db.Timestamptz(6)
   winningItem       String?        @map("winning_item") @db.VarChar(32)
@@ -1065,6 +1067,7 @@ model GreedyRound {
   bets GreedyBet[]
 
   @@index([phase, bettingEndsAt])
+  @@index([game, phase, bettingEndsAt])
   @@map("greedy_rounds")
 }
 

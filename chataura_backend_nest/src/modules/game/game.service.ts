@@ -15,11 +15,14 @@ import { GameEvents } from './game.events';
 import {
   BETTING_SECONDS,
   GREEDY_FEAST,
+  GREEDY_GAMES,
   GAME_WEIGHT_KEYS,
   GREEDY_ITEMS,
   GREEDY_MAX,
   GREEDY_MIN,
   GREEDY_SALAD,
+  greedyOn,
+  type GreedyGame,
   LUCKY77_MAX,
   LUCKY77_MIN,
   LUCKY77_OPTIONS,
@@ -51,9 +54,6 @@ type PlayEligibilityUser = {
   staffBadgeType?: string | null;
 };
 
-/** Admin switch (extra_settings): Greedy shows its Christmas art. */
-export const GREEDY_CHRISTMAS_KEY = 'greedy_christmas_enabled';
-
 @Injectable()
 export class GameService {
   constructor(
@@ -82,6 +82,21 @@ export class GameService {
     this.sharedCache.set(key, { at: Date.now(), value });
     value.catch(() => this.sharedCache.delete(key));
     return value;
+  }
+
+  private async greedyEnabled(game: GreedyGame): Promise<boolean> {
+    return this.cached(`${game}_on`, async () => {
+      const row = await this.prisma.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } });
+      return greedyOn(game, row?.extraSettings as Record<string, unknown> | null);
+    });
+  }
+
+  private async assertGreedyOn(game: GreedyGame) {
+    if (await this.greedyEnabled(game)) return;
+    throw new ForbiddenException({
+      success: false,
+      error: { code: 'GAME_DISABLED', message: `${GREEDY_GAMES[game].label} is not available right now` },
+    });
   }
 
   /**
@@ -117,9 +132,10 @@ export class GameService {
     });
   }
 
-  async greedyState(userId: bigint) {
-    await this.settleGreedyIfDue();
-    const round = await this.currentGreedy();
+  async greedyState(userId: bigint, game: GreedyGame = 'greedy') {
+    await this.assertGreedyOn(game);
+    await this.settleGreedyIfDue(game);
+    const round = await this.currentGreedy(game);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
@@ -144,17 +160,17 @@ export class GameService {
       user_balance: Number(user.walletBalance),
       user_bets: userBets,
       total_bets_pool: Number(pool._sum.chipAmount ?? 0n),
-      recent_history: await this.cached('greedy_history', () => this.greedyHistory(15)),
-      today_winners: await this.cached('greedy_leaders', () => this.greedyLeaderboard(5)),
-      // Seasonal look only; bets and payouts are the same in every theme.
-      theme: (await this.cached('greedy_theme', () => this.oddsSetting(this.prisma, GREEDY_CHRISTMAS_KEY))) === true ? 'christmas' : 'default',
+      recent_history: await this.cached(`${game}_history`, () => this.greedyHistory(15, game)),
+      today_winners: await this.cached(`${game}_leaders`, () => this.greedyLeaderboard(5, game)),
+      // Old apps (1.7.x) skinned by this; classic is always 'default' now.
+      theme: game === 'greedy_xmas' ? 'christmas' : 'default',
     };
   }
 
-  async greedyBet(userId: bigint, item: string, amount: number) {
-    const round = await this.greedyBetPrecheck(userId, [item], amount);
+  async greedyBet(userId: bigint, item: string, amount: number, game: GreedyGame = 'greedy') {
+    const round = await this.greedyBetPrecheck(userId, [item], amount, game);
     const placed = await this.prisma.$transaction((tx) =>
-      this.greedyBetTx(tx, userId, round.id, item, amount),
+      this.greedyBetTx(tx, userId, round.id, item, amount, game),
     );
     const bets = await this.prisma.greedyBet.findMany({
       where: { roundId: round.id, userId, item },
@@ -170,7 +186,8 @@ export class GameService {
   }
 
   /** Validation shared by single and quick bets; returns the open round. */
-  private async greedyBetPrecheck(userId: bigint, items: string[], amount: number) {
+  private async greedyBetPrecheck(userId: bigint, items: string[], amount: number, game: GreedyGame) {
+    await this.assertGreedyOn(game);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
@@ -191,8 +208,7 @@ export class GameService {
         error: { code: 'INVALID_AMOUNT', message: 'Invalid bet amount' },
       });
     }
-    await this.ensureGreedyRound();
-    const round = await this.currentGreedy();
+    const round = await this.currentGreedy(game);
     const remaining = secondsRemaining(round.bettingEndsAt);
     if (remaining <= 1 || round.phase !== 'betting') {
       throw new BadRequestException({
@@ -210,12 +226,13 @@ export class GameService {
     roundId: bigint,
     item: string,
     amount: number,
+    game: GreedyGame,
   ): Promise<bigint> {
     // Shared lock on the round row. Settlement takes FOR UPDATE SKIP LOCKED on it, so a bet
     // can never land in a round that is being / has been settled (and then never be paid).
     const lockedRound = await tx.$queryRaw<
       Array<{ phase: string; betting_ends_at: Date }>
-    >`SELECT phase, betting_ends_at FROM greedy_rounds WHERE id = ${roundId} FOR SHARE`;
+    >`SELECT phase, betting_ends_at FROM greedy_rounds WHERE id = ${roundId} AND game = ${game} FOR SHARE`;
     const current = lockedRound[0];
     if (!current || current.phase !== 'betting' || secondsRemaining(new Date(current.betting_ends_at)) <= 1) {
       throw new BadRequestException({
@@ -230,12 +247,12 @@ export class GameService {
         userId,
         amount,
         'GAME_GREEDY',
-        `Greedy bet ${item}`,
+        `${GREEDY_GAMES[game].label} bet ${item}`,
         // Unique per bet: a repeated reference is treated as a replay (no debit) yet the bet row
         // would still be written — a free bet. Date.now() collided for same-millisecond bets.
-        `greedy_${roundId}_${item}_${randomUUID()}`,
+        `${game}_${roundId}_${item}_${randomUUID()}`,
         undefined,
-        { source: 'game', currency: 'coins', round_id: roundId.toString(), item },
+        { source: 'game', currency: 'coins', game, round_id: roundId.toString(), item },
       );
       await tx.greedyBet.create({
         data: {
@@ -263,14 +280,14 @@ export class GameService {
   }
 
   /** All 4 items in one transaction: either every bet is placed or none (no partial charge). */
-  async greedyQuickBet(userId: bigint, type: string, chipAmount: number) {
+  async greedyQuickBet(userId: bigint, type: string, chipAmount: number, game: GreedyGame = 'greedy') {
     const kind = type === 'veggie' || type === 'salad' ? 'salad' : 'feast';
     const items = kind === 'salad' ? GREEDY_SALAD : GREEDY_FEAST;
-    const round = await this.greedyBetPrecheck(userId, items, chipAmount);
+    const round = await this.greedyBetPrecheck(userId, items, chipAmount, game);
     const lastBalance = await this.prisma.$transaction(async (tx) => {
       let after = 0n;
       for (const item of items) {
-        after = await this.greedyBetTx(tx, userId, round.id, item, chipAmount);
+        after = await this.greedyBetTx(tx, userId, round.id, item, chipAmount, game);
       }
       return after;
     });
@@ -289,10 +306,10 @@ export class GameService {
     };
   }
 
-  async greedyResult(userId: bigint, roundId: bigint) {
-    await this.settleGreedyIfDue(roundId);
-    const round = await this.prisma.greedyRound.findUnique({
-      where: { id: roundId },
+  async greedyResult(userId: bigint, roundId: bigint, game: GreedyGame = 'greedy') {
+    await this.settleGreedyIfDue(game, roundId);
+    const round = await this.prisma.greedyRound.findFirst({
+      where: { id: roundId, game },
     });
     if (!round) {
       throw new NotFoundException({
@@ -301,7 +318,7 @@ export class GameService {
       });
     }
     if (round.phase !== 'completed') {
-      return this.greedyState(userId);
+      return this.greedyState(userId, game);
     }
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
@@ -315,7 +332,7 @@ export class GameService {
       userBets[b.item] = (userBets[b.item] ?? 0) + Number(b.chipAmount);
       payout += Number(b.actualPayout);
     }
-    const next = await this.currentGreedy();
+    const next = await this.currentGreedy(game);
     return {
       round_id: Number(round.id),
       winning_item: round.winningItem,
@@ -326,14 +343,14 @@ export class GameService {
       phase: 'completed',
       seconds_remaining: secondsRemaining(next.bettingEndsAt),
       next_round_id: Number(next.id),
-      recent_history: await this.cached('greedy_history', () => this.greedyHistory(15)),
-      today_winners: await this.cached('greedy_leaders', () => this.greedyLeaderboard(5)),
+      recent_history: await this.cached(`${game}_history`, () => this.greedyHistory(15, game)),
+      today_winners: await this.cached(`${game}_leaders`, () => this.greedyLeaderboard(5, game)),
     };
   }
 
-  async greedyHistory(take = 30) {
+  async greedyHistory(take = 30, game: GreedyGame = 'greedy') {
     const rows = await this.prisma.greedyRound.findMany({
-      where: { phase: 'completed' },
+      where: { phase: 'completed', game },
       orderBy: { id: 'desc' },
       take,
     });
@@ -345,7 +362,7 @@ export class GameService {
     }));
   }
 
-  async greedyLeaderboard(take = 20) {
+  async greedyLeaderboard(take = 20, game: GreedyGame = 'greedy') {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const limit = Math.max(1, Math.min(take, 100));
@@ -364,8 +381,10 @@ export class GameService {
         u.avatar_url,
         SUM(b.actual_payout)::bigint AS total_won
       FROM greedy_bets b
+      JOIN greedy_rounds r ON r.id = b.round_id
       JOIN users u ON u.id = b.user_id
       WHERE b.status = 'won'
+        AND r.game = ${game}
         AND b.created_at >= ${start}
       GROUP BY b.user_id, u.display_name, u.name, u.avatar_url
       ORDER BY total_won DESC
@@ -672,22 +691,24 @@ export class GameService {
     }));
   }
 
-  async ensureGreedyRound() {
+  async ensureGreedyRound(game: GreedyGame = 'greedy') {
     const open = await this.prisma.greedyRound.findFirst({
-      where: { phase: { in: ['betting', 'drawing'] } },
+      where: { game, phase: { in: ['betting', 'drawing'] } },
       orderBy: { id: 'desc' },
     });
     if (open) return open;
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('greedy_round_create'))`;
+      // Classic keeps its old lock name so a mixed old/new deploy still serialises.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${game}_round_create`}))`;
       const checkAgain = await tx.greedyRound.findFirst({
-        where: { phase: { in: ['betting', 'drawing'] } },
+        where: { game, phase: { in: ['betting', 'drawing'] } },
         orderBy: { id: 'desc' },
       });
       if (checkAgain) return checkAgain;
       return tx.greedyRound.create({
         data: {
+          game,
           phase: 'betting',
           bettingEndsAt: new Date(Date.now() + BETTING_SECONDS * 1000),
         },
@@ -718,26 +739,26 @@ export class GameService {
     });
   }
 
-  async currentGreedy() {
-    return await this.ensureGreedyRound();
+  async currentGreedy(game: GreedyGame = 'greedy') {
+    return await this.ensureGreedyRound(game);
   }
 
   async currentLucky() {
     return await this.ensureLuckyRound();
   }
 
-  async settleGreedyIfDue(roundId?: bigint) {
+  async settleGreedyIfDue(game: GreedyGame = 'greedy', roundId?: bigint) {
     const now = new Date();
     const settled = await this.prisma.$transaction(async (tx) => {
       let rows: Array<{ id: bigint; phase: string; betting_ends_at: Date }>;
       if (roundId) {
         rows = await tx.$queryRaw<
           Array<{ id: bigint; phase: string; betting_ends_at: Date }>
-        >`SELECT id, phase, betting_ends_at FROM greedy_rounds WHERE id = ${roundId} AND phase != 'completed' FOR UPDATE SKIP LOCKED`;
+        >`SELECT id, phase, betting_ends_at FROM greedy_rounds WHERE id = ${roundId} AND game = ${game} AND phase != 'completed' FOR UPDATE SKIP LOCKED`;
       } else {
         rows = await tx.$queryRaw<
           Array<{ id: bigint; phase: string; betting_ends_at: Date }>
-        >`SELECT id, phase, betting_ends_at FROM greedy_rounds WHERE phase != 'completed' AND betting_ends_at <= ${now} ORDER BY id ASC LIMIT 1 FOR UPDATE SKIP LOCKED`;
+        >`SELECT id, phase, betting_ends_at FROM greedy_rounds WHERE game = ${game} AND phase != 'completed' AND betting_ends_at <= ${now} ORDER BY id ASC LIMIT 1 FOR UPDATE SKIP LOCKED`;
       }
       const current = rows[0];
       if (
@@ -776,7 +797,8 @@ export class GameService {
         where: { roundId: current.id, item: winner },
         _sum: { actualPayout: true },
       });
-      const winRef = `greedy_win_${current.id}`;
+      // Round ids come from one sequence, and the game prefix keeps the two apart in reports.
+      const winRef = `${game}_win_${current.id}`;
       const paidIds = new Set(
         (
           await tx.coinTransaction.findMany({
@@ -794,15 +816,15 @@ export class GameService {
             w.userId,
             payout,
             'GAME_GREEDY_WIN',
-            `Greedy win ${winner}`,
+            `${GREEDY_GAMES[game].label} win ${winner}`,
             winRef,
             null,
-            { source: 'game', currency: 'coins', round_id: current.id.toString() },
+            { source: 'game', currency: 'coins', game, round_id: current.id.toString() },
           );
         }
       }
 
-      await this.history.recordRound(tx, 'greedy', current.id);
+      await this.history.recordRound(tx, game, current.id);
 
       return {
         roundId: current.id,
@@ -813,11 +835,11 @@ export class GameService {
 
     if (!settled) return;
 
-    await this.ensureGreedyRound();
+    if (await this.greedyEnabled(game)) await this.ensureGreedyRound(game);
     // New result: drop cached history / winners so this round shows immediately.
-    this.sharedCache.delete('greedy_history');
-    this.sharedCache.delete('greedy_leaders');
-    this.events.emitResult('greedy', {
+    this.sharedCache.delete(`${game}_history`);
+    this.sharedCache.delete(`${game}_leaders`);
+    this.events.emitResult(game, {
       roundId: Number(settled.roundId),
       winningItem: settled.winner,
       multiplier: settled.mult,
@@ -922,17 +944,22 @@ export class GameService {
   }
 
   async tick() {
-    const g = await this.ensureGreedyRound();
+    // A switched-off game opens no new rounds; a round already open is still settled and paid.
+    for (const game of Object.keys(GREEDY_GAMES) as GreedyGame[]) {
+      if (await this.greedyEnabled(game)) {
+        const g = await this.ensureGreedyRound(game);
+        this.events.emitTick(game, {
+          roundId: Number(g.id),
+          secondsRemaining: secondsRemaining(g.bettingEndsAt),
+        });
+      }
+      await this.settleGreedyIfDue(game);
+    }
     const l = await this.ensureLuckyRound();
-    this.events.emitTick('greedy', {
-      roundId: Number(g.id),
-      secondsRemaining: secondsRemaining(g.bettingEndsAt),
-    });
     this.events.emitTick('lucky77', {
       roundId: Number(l.id),
       secondsRemaining: secondsRemaining(l.bettingEndsAt),
     });
-    await this.settleGreedyIfDue();
     await this.settleLuckyIfDue();
   }
 }

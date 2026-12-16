@@ -245,7 +245,7 @@ describe('Games (e2e)', () => {
     // Fire 25 simultaneous settlement requests (20 explicit roundId, 3 background tick, 2 API)
     const settleCalls = [
       ...Array.from({ length: 20 }, () =>
-        gameService.settleGreedyIfDue(round.id),
+        gameService.settleGreedyIfDue('greedy', round.id),
       ),
       gameService.settleGreedyIfDue(),
       gameService.settleGreedyIfDue(),
@@ -274,7 +274,7 @@ describe('Games (e2e)', () => {
 
     // Verify winner does not change on subsequent settlement attempt
     const initialWinner = settledRound!.winningItem;
-    await gameService.settleGreedyIfDue(round.id);
+    await gameService.settleGreedyIfDue('greedy', round.id);
     const roundAfterRetry = await prisma.greedyRound.findUnique({
       where: { id: round.id },
     });

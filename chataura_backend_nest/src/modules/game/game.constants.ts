@@ -104,3 +104,21 @@ export function withWeights<T extends Record<string, { multiplier: number; weigh
 export function secondsRemaining(endsAt: Date): number {
   return Math.max(0, Math.ceil((endsAt.getTime() - Date.now()) / 1000));
 }
+
+/** Greedy games on one engine: each has its own round loop, bets, results, history and ledger refs. */
+export const GREEDY_GAMES = {
+  greedy: { label: 'Greedy', switchKey: 'greedy_enabled', defaultOn: true },
+  greedy_xmas: { label: 'Greedy Christmas', switchKey: 'greedy_christmas_enabled', defaultOn: false },
+} as const;
+export type GreedyGame = keyof typeof GREEDY_GAMES;
+
+/** `?game=xmas` picks Christmas; anything else (old apps send nothing) is classic. */
+export function greedyGameOf(q: unknown): GreedyGame {
+  return q === 'xmas' ? 'greedy_xmas' : 'greedy';
+}
+
+/** A missing switch = the game's default (classic on, Christmas off). */
+export function greedyOn(game: GreedyGame, extra: Record<string, unknown> | null | undefined): boolean {
+  const v = extra?.[GREEDY_GAMES[game].switchKey];
+  return GREEDY_GAMES[game].defaultOn ? v !== false : v === true;
+}

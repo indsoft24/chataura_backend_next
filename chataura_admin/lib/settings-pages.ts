@@ -106,8 +106,9 @@ export const ROOM_SETTINGS_PAGE: SettingsPage = {
     { title: 'Video', items: [
       { kind: 'toggle', key: 'room_video_enabled', defaultOn: true, label: 'Camera video in rooms', hint: 'When off, nobody can turn on a camera in any room. Works at once, no app update needed.' },
     ] },
-    { title: 'Games look', items: [
-      { kind: 'toggle', key: 'greedy_christmas_enabled', label: 'Greedy: Christmas look', hint: 'Greedy shows the Christmas art (Santa, gifts, snow). Same bets and payouts. Works at once; older app versions keep the normal look.' },
+    { title: 'Greedy games', items: [
+      { kind: 'toggle', key: 'greedy_enabled', defaultOn: true, label: 'Greedy (classic)', hint: 'The normal Greedy game. When off, new bets are refused. Works at once.' },
+      { kind: 'toggle', key: 'greedy_christmas_enabled', label: 'Greedy Christmas', hint: 'A separate Christmas Greedy game with its own rounds, bets and results. Same odds and payouts as classic. Needs the new app version.' },
     ] },
     { title: 'Idle members', items: [
       { kind: 'num', key: 'room_member_timeout_seconds', label: 'Remove a silent member after', unit: 'sec', min: 45, max: 600, hint: 'If the app stops answering for this long, the member leaves and the seat is freed. 45–600, normal 90.' },
@@ -160,7 +161,8 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
     { key: 'slot_enabled', name: 'Lucky Slots', what: 'Slot machine game in rooms.', page: '/slot' },
     { key: 'lucky_fruit_enabled', name: 'Lucky Fruit', what: 'Fruit betting game in rooms.', page: '/lucky-fruit' },
     { key: 'battle_enabled', name: 'Battle', what: 'Two sides of a room compete with gifts.', page: '/battle' },
-    { key: 'greedy_christmas_enabled', name: 'Greedy: Christmas look', what: 'Greedy shows the Christmas art. Same bets and payouts.', page: '/room-settings', direct: true },
+    { key: 'greedy_enabled', name: 'Greedy (classic)', what: 'The normal Greedy game.', page: '/room-settings', direct: true, defaultOn: true },
+    { key: 'greedy_christmas_enabled', name: 'Greedy Christmas', what: 'Separate Christmas Greedy game (own rounds and bets).', page: '/room-settings', direct: true },
     { key: 'musical_chair_enabled', name: 'Musical Chair', what: 'Seat game for people on the mic.', page: '/musical-chair' },
   ] },
   { title: 'Rooms', items: [
