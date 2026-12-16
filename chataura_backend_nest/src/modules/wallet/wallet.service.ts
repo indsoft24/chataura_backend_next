@@ -679,6 +679,13 @@ export class WalletService {
     return this.prisma.$transaction(async (tx) => {
       const locked = await this.ledger.lockUser(tx, userId);
       if (!locked) throw new NotFoundException('User not found');
+      // Coin sellers were turning gems into coins they then resell.
+      if (locked.role === 'seller') {
+        throw new ForbiddenException({
+          success: false,
+          error: { code: 'NOT_FOR_SELLERS', message: 'Coin sellers cannot convert gems.' },
+        });
+      }
       if (locked.gems < gemsAmount) {
         throw new BadRequestException({
           success: false,
