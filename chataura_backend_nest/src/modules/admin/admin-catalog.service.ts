@@ -1121,6 +1121,7 @@ export class AdminCatalogService {
         room_gift_banner_duration_small_ms: extra.room_gift_banner_duration_small_ms ?? 3000,
         room_gift_banner_duration_big_ms: extra.room_gift_banner_duration_big_ms ?? 6000,
         room_video_enabled: extra.room_video_enabled !== false,
+        greedy_christmas_enabled: extra.greedy_christmas_enabled === true,
         // Read-only here: these switches are changed on each feature's own page (they set dates / need prices first).
         svip_enabled: readSvipSettings(extra).enabled,
         svip_promo_enabled: readSvipSettings(extra).promoEnabled,

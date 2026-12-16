@@ -54,6 +54,7 @@ const DEFAULTS: Record<string, unknown> = {
   room_gift_banner_duration_small_ms: 3000,
   room_gift_banner_duration_big_ms: 6000,
   room_video_enabled: true,
+  greedy_christmas_enabled: false,
   room_member_timeout_seconds: 90,
   lucky_gift_min_coins: 2000,
   lucky_rebate_min_pct: 1,

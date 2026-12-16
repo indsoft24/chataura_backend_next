@@ -51,6 +51,9 @@ type PlayEligibilityUser = {
   staffBadgeType?: string | null;
 };
 
+/** Admin switch (extra_settings): Greedy shows its Christmas art. */
+export const GREEDY_CHRISTMAS_KEY = 'greedy_christmas_enabled';
+
 @Injectable()
 export class GameService {
   constructor(
@@ -143,6 +146,8 @@ export class GameService {
       total_bets_pool: Number(pool._sum.chipAmount ?? 0n),
       recent_history: await this.cached('greedy_history', () => this.greedyHistory(15)),
       today_winners: await this.cached('greedy_leaders', () => this.greedyLeaderboard(5)),
+      // Seasonal look only; bets and payouts are the same in every theme.
+      theme: (await this.cached('greedy_theme', () => this.oddsSetting(this.prisma, GREEDY_CHRISTMAS_KEY))) === true ? 'christmas' : 'default',
     };
   }
 
