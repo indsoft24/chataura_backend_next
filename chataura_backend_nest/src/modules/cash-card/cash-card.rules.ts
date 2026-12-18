@@ -50,7 +50,7 @@ export function cashCardSettings(extra: unknown): CashCardSettings {
     paidLevels: Math.floor(num(x[k.paidLevels], 8, 0, REFERRAL_TREE_DEPTH)),
     level1Bps: Math.round(num(x[k.level1Pct], 2, 0, 20) * 100),
     otherBps: Math.round(num(x[k.otherPct], 1, 0, 20) * 100),
-    validDays: Math.floor(num(x[k.validDays], 7, 1, 60)),
+    validDays: Math.floor(num(x[k.validDays], 7, 1, 365)),
     sellerCoinsPerInr: Math.floor(
       num(x[k.sellerCoinsPerInr], 50_000, 1, 100_000_000),
     ),
