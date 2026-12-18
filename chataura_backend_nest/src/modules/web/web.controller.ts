@@ -140,7 +140,8 @@ export class WebController {
   @Public()
   getInviteLanding(@Param('code') code: string, @Res() res: FastifyReply) {
     const appConfig = this.getAppConfig();
-    const html = renderReferralPage(code, appConfig.baseUrl, appConfig.playStoreUrl, appConfig.hasLocalApk);
+    // Invites always go to Play: the install referrer carries the code and users get the store build.
+    const html = renderReferralPage(code, appConfig.baseUrl, appConfig.playStoreUrl, false);
     return res.type('text/html; charset=utf-8').send(html);
   }
 
