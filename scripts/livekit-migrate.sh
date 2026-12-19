@@ -7,7 +7,7 @@ OLD=${1:?old ssh host}; NEW=${2:?new ssh host}
 SSH="ssh -o StrictHostKeyChecking=accept-new"
 
 echo "== 1/5 install packages on $NEW"
-$SSH "$NEW" 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq docker.io docker-compose-v2 nginx libnginx-mod-stream certbot python3-certbot-nginx ufw >/dev/null && systemctl enable -q --now docker' </dev/null
+$SSH "$NEW" 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq docker.io docker-compose-v2 nginx libnginx-mod-stream certbot python3-certbot-nginx ufw fail2ban >/dev/null && systemctl enable -q --now docker' </dev/null
 
 echo "== 2/5 copy files $OLD -> $NEW"
 $SSH "$OLD" 'tar czf - -C / var/www/livekit etc/nginx etc/letsencrypt var/www/html' | $SSH "$NEW" 'tar xzf - -C /'
