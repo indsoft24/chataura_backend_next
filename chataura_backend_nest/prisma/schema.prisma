@@ -2397,3 +2397,23 @@ model RechargeLevelGrant {
   @@unique([userId, level])
   @@map("recharge_level_grants")
 }
+
+/// Festival / decorative app look (home, Me tab, profile sheet, empty room seats). One row per theme; the app gets the
+/// live one from GET /app/theme. Shown only when admin_settings.extra_settings.themes_enabled is true.
+model AppTheme {
+  id        BigInt    @id @default(autoincrement())
+  key       String    @unique @db.VarChar(32)
+  name      String    @db.VarChar(64)
+  isActive  Boolean   @default(false) @map("is_active")
+  /// null = no limit on that side (decorative themes)
+  startsAt  DateTime? @map("starts_at") @db.Timestamptz(6)
+  endsAt    DateTime? @map("ends_at") @db.Timestamptz(6)
+  /// higher wins when two themes are live at once
+  priority  Int       @default(0)
+  /// { slot: cdn url } — slots listed in app-theme.rules.ts
+  assets    Json      @default("{}")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_themes")
+}

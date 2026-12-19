@@ -29,6 +29,7 @@ import { RelationshipModule } from './modules/relationship/relationship.module';
 import { RankingsModule } from './modules/rankings/rankings.module';
 import { FxAssetsModule } from './modules/fx-assets/fx-assets.module';
 import { WebModule } from './modules/web/web.module';
+import { AppThemeModule } from './modules/app-theme/app-theme.module';
 import { RewardsModule } from './modules/rewards/rewards.module';
 import { SvipModule } from './modules/svip/svip.module';
 import { CashCardModule } from './modules/cash-card/cash-card.module';
@@ -79,6 +80,7 @@ import { RechargeLevelModule } from './modules/recharge-level/recharge-level.mod
     FxAssetsModule,
     AdminModule,
     WebModule,
+    AppThemeModule,
     RewardsModule,
     SvipModule,
     CashCardModule,

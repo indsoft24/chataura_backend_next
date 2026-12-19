@@ -75,6 +75,7 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
       { name: 'Frames', href: '/frames', keywords: 'avatar private role' },
       { name: 'Entry Bars', href: '/entry-bars', keywords: 'entrance banner' },
       { name: 'Room Themes', href: '/room-themes', keywords: 'background' },
+      { name: 'App Themes', href: '/app-themes', keywords: 'festival christmas look' },
       { name: 'Banners', href: '/banners', keywords: 'home slider' },
       { name: 'User Levels', href: '/levels', keywords: 'xp level' },
       { name: 'Relationships', href: '/relationships', keywords: 'cp couple' },

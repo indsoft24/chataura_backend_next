@@ -165,6 +165,9 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
     { key: 'greedy_christmas_enabled', name: 'Greedy Christmas', what: 'Separate Christmas Greedy game (own rounds and bets).', page: '/room-settings', direct: true },
     { key: 'musical_chair_enabled', name: 'Musical Chair', what: 'Seat game for people on the mic.', page: '/musical-chair' },
   ] },
+  { title: 'App look', items: [
+    { key: 'themes_enabled', name: 'App themes', what: 'Festival look (Home, Me, profile sheet, seats) from the App Themes page.', page: '/app-themes' },
+  ] },
   { title: 'Rooms', items: [
     { key: 'room_video_enabled', name: 'Camera video in rooms', what: 'When off, nobody can turn on a camera in any room.', page: '/room-settings', direct: true, defaultOn: true },
   ] },
