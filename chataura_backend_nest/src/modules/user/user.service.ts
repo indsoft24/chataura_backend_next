@@ -857,8 +857,8 @@ export class UserService {
       id: r.id,
       display_id: r.displayId,
       name: r.title,
-      // Same picture the room list shows: owner avatar first, then the room cover.
-      cover_image_url: r.owner.avatarUrl || r.coverImageUrl,
+      // Same picture the room list shows: the room picture, else the owner's avatar.
+      cover_image_url: r.coverImageUrl || r.owner.avatarUrl,
       requires_password: r.isPrivate,
       online_count: onlineCount,
     };

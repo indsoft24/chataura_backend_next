@@ -26,6 +26,7 @@ import {
   type FrameAsset,
 } from '../../common/utils/catalog-media';
 import { normalizeCountryCode } from '../../common/countries/country-catalog';
+import { roomCoverFromInput } from './room-cover';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { LedgerService } from '../wallet/ledger.service';
 import { buildRoleBadge } from '../user/user.serializer';
@@ -510,7 +511,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
           private: isPrivate,
           seat_mode: seatMode,
         },
-        coverImageUrl: coverUrlFromBody(body) ?? null,
+        coverImageUrl: roomCoverFromInput(coverUrlFromBody(body)) || null,
         description: body.description ?? null,
         tags: body.tags ?? [],
         allowedGender: body.allowed_gender ?? null,
@@ -591,7 +592,24 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       return this.serializeRoom(updated, globalVideo);
     }
     if (body.theme_id) await assertThemeUsable(this.prisma, room.ownerId, BigInt(String(body.theme_id)));
-    const cover = coverUrlFromBody(body);
+    const cover = roomCoverFromInput(coverUrlFromBody(body));
+    if (cover === false) {
+      throw new BadRequestException({
+        success: false,
+        error: { code: 'INVALID_COVER', message: 'Upload the room picture again' },
+      });
+    }
+    const wantsCountry = body.allowed_country !== undefined;
+    const nextCountry = (() => {
+      const c = normalizeCountryCode(typeof body.allowed_country === 'string' ? body.allowed_country : null);
+      return !c || c === 'ALL' ? null : c;
+    })();
+    if (wantsCountry && nextCountry && nextCountry !== 'OTHER' && !/^[A-Z]{2}$/.test(nextCountry)) {
+      throw new BadRequestException({
+        success: false,
+        error: { code: 'INVALID_COUNTRY', message: 'Unknown country' },
+      });
+    }
     const rawMax =
       body.max_seats !== undefined && body.max_seats !== null
         ? body.max_seats
@@ -618,7 +636,8 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       where: { id: room.id },
       data: {
         ...(typeof body.title === 'string' ? { title: body.title } : {}),
-        ...(typeof cover === 'string' ? { coverImageUrl: cover } : {}),
+        ...(cover !== undefined ? { coverImageUrl: cover } : {}),
+        ...(wantsCountry ? { allowedCountry: nextCountry } : {}),
         ...(typeof body.description === 'string'
           ? { description: body.description }
           : {}),
