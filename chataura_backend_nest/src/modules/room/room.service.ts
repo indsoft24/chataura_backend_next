@@ -1650,7 +1650,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       const [seats, activeMembers] = await Promise.all([
         this.prisma.seat.findMany({
           where: { roomId: room.id, seatIndex: { lt: room.maxSeats } },
-          select: { seatIndex: true, userId: true },
+          select: { seatIndex: true, userId: true, isLocked: true },
         }),
         this.prisma.roomMember.findMany({
           where: { roomId: room.id, isActive: true },
@@ -1663,6 +1663,8 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
       for (const s of seats) {
         if (s.userId && active.has(s.userId.toString())) {
           occupant.set(s.seatIndex, s.userId.toString());
+        } else if (s.isLocked) {
+          occupant.set(s.seatIndex, 'locked'); // never placed on a locked seat
         }
       }
       const hostKey = (room.hostId ?? room.ownerId).toString();
@@ -1741,6 +1743,52 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     this.events.emitSeatUpdated(room.id, snap);
     this.stateChanged(room.id);
     return { ...snap, demoted_user_id: demoted ? Number(demoted) : null };
+  }
+
+  /** Host / co-host locks an empty seat (nobody can sit or be seated there) or unlocks it. */
+  async lockSeat(actorId: bigint, id: string, seatIndex: number, locked: boolean) {
+    const room = await this.findRoom(id);
+    this.assertHostOrCoHost(room, actorId);
+    this.assertSeatIndex(room, seatIndex);
+    if (seatIndex === 0) {
+      throw new ForbiddenException({
+        success: false,
+        error: { code: 'HOST_SEAT_RESERVED', message: 'The host seat cannot be locked' },
+      });
+    }
+    await this.ensureSeats(room.id, undefined);
+    const seat = await this.prisma.seat.findUnique({
+      where: { roomId_seatIndex: { roomId: room.id, seatIndex } },
+    });
+    if (!seat)
+      throw new NotFoundException({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Seat not found' },
+      });
+    if (locked && seat.userId) {
+      const present = await this.prisma.roomMember.findFirst({
+        where: { roomId: room.id, userId: seat.userId, isActive: true },
+        select: { id: true },
+      });
+      if (present) {
+        throw new BadRequestException({
+          success: false,
+          error: { code: 'SEAT_OCCUPIED', message: 'Remove the user from this seat first' },
+        });
+      }
+    }
+    this.stateChanged(room.id);
+    // Only an empty (or left-behind) seat is locked; drop any stale occupant with it.
+    await this.prisma.seat.update({
+      where: { id: seat.id },
+      data: locked
+        ? { isLocked: true, userId: null, isMuted: false, mutedByUserId: null }
+        : { isLocked: false },
+    });
+    const snap = await this.seatsSnapshot(room.id, actorId, room.maxSeats);
+    this.events.emitSeatUpdated(room.id, snap);
+    this.stateChanged(room.id);
+    return snap;
   }
 
   async muteSeat(
@@ -2099,10 +2147,22 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
         data: { userId: null, isMuted: false, mutedByUserId: null },
       });
 
+      const target = await tx.seat.findUnique({
+        where: { roomId_seatIndex: { roomId: room.id, seatIndex } },
+        select: { isLocked: true },
+      });
+      if (target?.isLocked) {
+        throw new ForbiddenException({
+          success: false,
+          error: { code: 'SEAT_LOCKED', message: 'This seat is locked by the host' },
+        });
+      }
+
       const claim = await tx.seat.updateMany({
         where: {
           roomId: room.id,
           seatIndex,
+          isLocked: false,
           OR: [{ userId: null }, { userId }],
         },
         data: {

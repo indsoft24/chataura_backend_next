@@ -339,6 +339,16 @@ export class RoomController {
     return this.rooms.freeSeat(user.id, id, Number(seatIndex));
   }
 
+  @Patch('rooms/:id/seats/:seatIndex/lock')
+  lock(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('seatIndex') seatIndex: string,
+    @Body() body: { locked: boolean },
+  ) {
+    return this.rooms.lockSeat(user.id, id, Number(seatIndex), !!body?.locked);
+  }
+
   @Patch('rooms/:id/seats/:seatIndex/mute')
   mute(
     @CurrentUser() user: AuthUser,
