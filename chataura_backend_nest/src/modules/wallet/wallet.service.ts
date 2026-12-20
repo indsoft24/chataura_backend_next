@@ -30,7 +30,7 @@ import { isCircuitOpenError, serviceBusy } from '../../common/resilience/circuit
 
 /** Longest wait for one Razorpay API call. */
 export const RAZORPAY_TIMEOUT_MS = 10_000;
-import { isWholesaleAudience, normalizeSalePrice, splitPackagesForViewer } from './coin-seller.rules';
+import { OFFER_AUDIENCE, isWholesaleAudience, normalizeSalePrice, splitPackagesForViewer } from './coin-seller.rules';
 import { tierOf } from '../../common/admin-tier';
 import { readUsdPricing, usdPriceFromInr, wantsUsdPrices } from './usd-price.rules';
 import { TtlMemo } from '../../common/cache/ttl-memo';
@@ -127,6 +127,21 @@ export class WalletService {
     }
   }
 
+  // shortcut: the limit is checked when the order is made, so two orders opened together can both be paid; lock if that is abused.
+  /** Offer packages (popup) can be bought only `per_user_limit` times. */
+  private async assertOfferLeft(userId: bigint, packageId: bigint) {
+    const [extra, bought] = await Promise.all([
+      this.prisma.offerPackage.findUnique({ where: { packageId }, select: { perUserLimit: true } }),
+      this.prisma.coinPurchaseTransaction.count({ where: { userId, packageId, status: 'success' } }),
+    ]);
+    if (bought >= (extra?.perUserLimit ?? 1)) {
+      throw new ForbiddenException({
+        success: false,
+        error: { code: 'OFFER_USED', message: 'You have already used this offer' },
+      });
+    }
+  }
+
   async initiateRecharge(
     userId: bigint,
     body: { package_id: number | string; country?: string; currency?: string; state?: string },
@@ -142,6 +157,7 @@ export class WalletService {
       });
     }
     await this.assertCanBuyPackage(userId, pkg.audience);
+    if (pkg.audience === OFFER_AUDIENCE) await this.assertOfferLeft(userId, pkg.id);
 
     const currency = (body.currency ?? pkg.currency ?? 'INR').toUpperCase();
     if (currency !== 'INR' && currency !== 'USD') {
@@ -396,6 +412,12 @@ export class WalletService {
       });
     }
     await this.assertCanBuyPackage(userId, pkg.audience);
+    if (pkg.audience === OFFER_AUDIENCE) {
+      throw new ForbiddenException({
+        success: false,
+        error: { code: 'PACKAGE_NOT_ALLOWED', message: 'Offer packages are paid by recharge only' },
+      });
+    }
 
     const currency = (body.currency ?? 'INR').toUpperCase();
     const cost = Number(pkg.price);

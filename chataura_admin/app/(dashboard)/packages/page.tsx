@@ -30,7 +30,7 @@ type Pack = {
 type Draft = { id?: number; coins: string; price: string; originalPrice: string; currency: string; audience: string; isActive: boolean };
 
 const NEW_DRAFT: Draft = { coins: '100', price: '99', originalPrice: '149', currency: 'INR', audience: 'user', isActive: true };
-const AUDIENCE_LABEL: Record<string, string> = { user: 'Users', coin_seller: 'Sellers' };
+const AUDIENCE_LABEL: Record<string, string> = { user: 'Users', coin_seller: 'Sellers', offer: 'Offer (popup)' };
 
 export default function PackagesPage() {
   const { token } = useAdminAuth();
@@ -71,6 +71,7 @@ export default function PackagesPage() {
     all: rows.length,
     user: rows.filter((r) => r.audience === 'user').length,
     coin_seller: rows.filter((r) => r.audience === 'coin_seller').length,
+    offer: rows.filter((r) => r.audience === 'offer').length,
   }), [rows]);
 
   const visible = useMemo(() => {
@@ -167,6 +168,7 @@ export default function PackagesPage() {
             { value: '', label: 'All', count: counts.all },
             { value: 'user', label: 'Users', count: counts.user },
             { value: 'coin_seller', label: 'Sellers', count: counts.coin_seller },
+            { value: 'offer', label: 'Offers', count: counts.offer },
           ]}
         />
         <div className="cp-toolbar">
@@ -273,6 +275,7 @@ export default function PackagesPage() {
               <select value={draft.audience} onChange={(e) => set({ audience: e.target.value })}>
                 <option value="user">Standard users</option>
                 <option value="coin_seller">Authorized sellers</option>
+                <option value="offer">Offer (popup only)</option>
               </select>
             </Field>
             <Field label="Coins">

@@ -7,5 +7,6 @@ import { RechargeRewardService } from './recharge-reward.service';
   imports: [SvipModule],
   controllers: [RechargeRewardController, RechargeRewardAdminController],
   providers: [RechargeRewardService],
+  exports: [RechargeRewardService],
 })
 export class RechargeRewardModule {}
