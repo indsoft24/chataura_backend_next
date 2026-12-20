@@ -15,6 +15,7 @@ import {
   claimAmount,
   luckyBagCommand,
   payoutBudget,
+  validateAdd,
   validateBag,
 } from './lucky-bag.rules';
 
@@ -122,6 +123,49 @@ export class LuckyBagService {
     });
     if (expired) await this.announce(expired);
     return { ...(await this.announce(bag)), wallet_balance: Number(wallet) };
+  }
+
+  /** The creator adds coins, people and / or time to their open bag. Nothing can be taken out. */
+  async add(userId: bigint, roomRef: string, body: { coins?: unknown; slots?: unknown; minutes?: unknown }) {
+    if (!(await this.enabled())) fail('DISABLED', 'Lucky Bag is not available yet');
+    const input = { coins: Number(body.coins ?? 0), slots: Number(body.slots ?? 0), minutes: Number(body.minutes ?? 0) };
+    const roomId = await this.roomId(roomRef);
+    const { bag, wallet } = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, roomId);
+      const bag = await tx.luckyBag.findFirst({ where: { roomId, endedAt: null } });
+      const msLeft = bag ? bag.expiresAt.getTime() - Date.now() : 0;
+      if (!bag || msLeft <= 0) {
+        throw new NotFoundException({ success: false, error: { code: 'NO_BAG', message: 'The Lucky Bag is gone' } });
+      }
+      if (bag.creatorId !== userId) {
+        throw new ForbiddenException({ success: false, error: { code: 'NOT_YOURS', message: 'Only the person who put the bag can change it' } });
+      }
+      const bad = validateAdd(bag, input, msLeft);
+      if (bad) fail(bad, 'Check the coins, people and time');
+      let wallet: bigint | null = null;
+      if (input.coins > 0) {
+        try {
+          ({ after: wallet } = await this.ledger.debitCoins(
+            tx, userId, BigInt(input.coins), 'LUCKY_BAG', 'Lucky Bag top-up', `lucky_bag_add_${bag.id}_${randomUUID()}`, null,
+            { source: 'lucky_bag', currency: 'coins', room_id: roomId, bag_id: bag.id },
+          ));
+        } catch (e) {
+          if ((e as { code?: string }).code === 'INSUFFICIENT_BALANCE') fail('INSUFFICIENT_BALANCE', 'Not enough coins');
+          throw e;
+        }
+      }
+      const updated = await tx.luckyBag.update({
+        where: { id: bag.id },
+        data: {
+          totalCoins: { increment: BigInt(input.coins) },
+          payoutBudget: { increment: input.coins > 0 ? payoutBudget(BigInt(input.coins), Math.random()) : 0n },
+          slots: { increment: input.slots },
+          expiresAt: new Date(bag.expiresAt.getTime() + input.minutes * 60_000),
+        },
+      });
+      return { bag: updated, wallet };
+    });
+    return { ...(await this.announce(bag)), wallet_balance: wallet == null ? null : Number(wallet) };
   }
 
   async claim(userId: bigint, roomRef: string) {

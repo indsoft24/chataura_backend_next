@@ -1,4 +1,4 @@
-import { claimAmount, payoutBudget, validateBag } from './lucky-bag.rules';
+import { claimAmount, payoutBudget, validateAdd, validateBag } from './lucky-bag.rules';
 
 describe('lucky bag rules', () => {
   it('keeps back 20–25% for the creator', () => {
@@ -34,5 +34,16 @@ describe('lucky bag rules', () => {
     expect(validateBag({ coins: 1_000, slots: 11, minutes: 10 })).toBe('TOO_LITTLE_PER_SLOT');
     expect(validateBag({ coins: 1_000, slots: 0, minutes: 10 })).toBe('BAD_SLOTS');
     expect(validateBag({ coins: 1_000, slots: 1, minutes: 61 })).toBe('BAD_MINUTES');
+  });
+
+  it('top-ups only add, within the same limits', () => {
+    const bag = { totalCoins: 2_000n, slots: 10 };
+    const min = 60_000;
+    expect(validateAdd(bag, { coins: 1_000, slots: 2, minutes: 5 }, 4 * min)).toBeNull();
+    expect(validateAdd(bag, { coins: 0, slots: 0, minutes: 0 }, min)).toBe('NOTHING_TO_ADD');
+    expect(validateAdd(bag, { coins: -100, slots: 0, minutes: 0 }, min)).toBe('BAD_ADD');
+    expect(validateAdd(bag, { coins: 0, slots: 11, minutes: 0 }, min)).toBe('TOO_LITTLE_PER_SLOT');
+    expect(validateAdd(bag, { coins: 0, slots: 0, minutes: 30 }, 40 * min)).toBe('BAD_MINUTES');
+    expect(validateAdd(bag, { coins: 0, slots: 191, minutes: 0 }, min)).toBe('BAD_SLOTS');
   });
 });

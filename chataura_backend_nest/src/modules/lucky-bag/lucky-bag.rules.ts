@@ -74,3 +74,27 @@ export function bagState(b: { endedAt: Date | null; claimCount: number; slots: n
 export function luckyBagCommand(event: LuckyBagEvent): string {
   return `CMD:LUCKYBAG:${JSON.stringify(event)}`;
 }
+
+export type BagAdd = { coins: number; slots: number; minutes: number };
+
+/**
+ * The creator tops up an open bag: more coins, more people, more time (never less).
+ * null = fine, else the error code. `msLeft` = time the bag still has.
+ */
+export function validateAdd(
+  bag: { totalCoins: bigint; slots: number },
+  add: BagAdd,
+  msLeft: number,
+): string | null {
+  const int = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+  if (!int(add.coins) || !int(add.slots) || !int(add.minutes)) return 'BAD_ADD';
+  if (add.coins + add.slots + add.minutes === 0) return 'NOTHING_TO_ADD';
+  if (add.coins > 0 && add.coins < LUCKY_BAG_MIN_PER_SLOT) return 'BAD_COINS';
+  const total = Number(bag.totalCoins) + add.coins;
+  const slots = bag.slots + add.slots;
+  if (total > LUCKY_BAG_MAX_COINS) return 'BAD_COINS';
+  if (slots > LUCKY_BAG_MAX_SLOTS) return 'BAD_SLOTS';
+  if (total < slots * LUCKY_BAG_MIN_PER_SLOT) return 'TOO_LITTLE_PER_SLOT';
+  if (msLeft + add.minutes * 60_000 > LUCKY_BAG_MAX_MINUTES * 60_000) return 'BAD_MINUTES';
+  return null;
+}

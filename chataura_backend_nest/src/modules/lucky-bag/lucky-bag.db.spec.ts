@@ -87,4 +87,26 @@ run('lucky bag (real DB)', () => {
     await join(roomId, poor);
     expect(await code(svc.create(poor, roomId, { coins: 1_000, slots: 1, minutes: 5 }))).toBe('INSUFFICIENT_BALANCE');
   });
+
+  it('creator tops up coins, people and time; others cannot; full bag still pays 75–80% of all coins', async () => {
+    const before = await coins(host);
+    await svc.create(host, roomId, { coins: 10_000, slots: 1, minutes: 5 });
+    const other = await newUser(50_000);
+    await join(roomId, other);
+    expect(await code(svc.add(other, roomId, { slots: 1 }))).toBe('NOT_YOURS');
+    expect(await code(svc.add(host, roomId, {}))).toBe('NOTHING_TO_ADD');
+    expect(await code(svc.add(host, roomId, { minutes: 60 }))).toBe('BAD_MINUTES');
+    const ev = await svc.add(host, roomId, { coins: 10_000, slots: 1, minutes: 5 });
+    expect(ev.total_coins).toBe(20_000);
+    expect(ev.slots).toBe(2);
+    expect(ev.expires_at_ms - ev.now_ms).toBeGreaterThan(9 * 60_000);
+    expect(await coins(host)).toBe(before - 20_000n);
+    const a = await newUser();
+    await join(roomId, a);
+    const paid = BigInt((await svc.claim(other, roomId)).coins) + BigInt((await svc.claim(a, roomId)).coins);
+    expect(paid).toBeGreaterThanOrEqual(15_000n);
+    expect(paid).toBeLessThanOrEqual(16_000n);
+    expect(await coins(host)).toBe(before - paid);
+    expect(await code(svc.add(host, roomId, { slots: 1 }))).toBe('NO_BAG');
+  });
 });

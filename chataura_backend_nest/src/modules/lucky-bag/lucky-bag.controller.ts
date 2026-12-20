@@ -25,6 +25,16 @@ export class LuckyBagController {
     return this.bags.create(user.id, id, body ?? {});
   }
 
+  @Throttle({ default: { limit: 20, ttl: seconds(60) } })
+  @Post('add')
+  add(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: { coins?: unknown; slots?: unknown; minutes?: unknown },
+  ) {
+    return this.bags.add(user.id, id, body ?? {});
+  }
+
   @Throttle({ default: { limit: 30, ttl: seconds(60) } })
   @Post('claim')
   claim(@CurrentUser() user: AuthUser, @Param('id') id: string) {
