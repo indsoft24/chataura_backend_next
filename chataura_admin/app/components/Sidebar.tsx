@@ -66,6 +66,7 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
       { name: 'Lucky Slots', href: '/slot', keywords: 'rtp bet' },
       { name: 'Battle', href: '/battle', keywords: 'pk winner' },
       { name: 'Musical Chair', href: '/musical-chair' },
+      { name: 'Lucky Bag', href: '/lucky-bag', keywords: 'red packet coins' },
     ],
   },
   {

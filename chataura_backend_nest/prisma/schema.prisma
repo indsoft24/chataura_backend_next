@@ -2477,3 +2477,43 @@ model OfferGrant {
   @@index([userId])
   @@map("offer_grants")
 }
+
+/// Room Lucky Bag: a host / co-host / room admin puts coins in; people in the room tap to take a random share.
+/// No FK to rooms on purpose: a deleted room must not drop the coins still owed back to the creator.
+model LuckyBag {
+  id           String    @id @db.Uuid
+  roomId       String    @map("room_id") @db.Uuid
+  creatorId    BigInt    @map("creator_id")
+  totalCoins   BigInt    @map("total_coins")
+  slots        Int
+  /// What the claims may pay in all: total minus the 20–25% always kept back for the creator. Never sent to apps.
+  payoutBudget BigInt    @map("payout_budget")
+  paidCoins    BigInt    @default(0) @map("paid_coins")
+  claimCount   Int       @default(0) @map("claim_count")
+  /// Coins given back to the creator when it ended (full or expired).
+  refundCoins  BigInt?   @map("refund_coins")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  claims LuckyBagClaim[]
+
+  @@index([roomId, endedAt])
+  @@index([endedAt, expiresAt])
+  @@map("lucky_bags")
+}
+
+model LuckyBagClaim {
+  id        BigInt   @id @default(autoincrement())
+  bagId     String   @map("bag_id") @db.Uuid
+  userId    BigInt   @map("user_id")
+  coins     BigInt
+  /// Coins the claimant gifted in the room in the 24 h before the tap (bigger gifters get a bigger share).
+  giftCoins BigInt   @default(0) @map("gift_coins")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bag LuckyBag @relation(fields: [bagId], references: [id], onDelete: Cascade)
+
+  @@unique([bagId, userId])
+  @@map("lucky_bag_claims")
+}
