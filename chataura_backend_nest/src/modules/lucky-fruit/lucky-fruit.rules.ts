@@ -5,33 +5,36 @@ import { withWeights } from '../game/game.constants';
 export const LF_KEYS = {
   enabled: 'lucky_fruit_enabled',
   weights: 'lucky_fruit_weights',
-  bonusPct: 'lucky_fruit_bonus_pay_pct',
   maxRoundBet: 'lucky_fruit_max_round_bet',
   chestRewards: 'lucky_fruit_chest_rewards',
 } as const;
 
 /**
  * Perimeter order, clockwise. multiplier 0 = bonus tile (cannot be bet on).
- * Every fruit returns 88.5–89% with the default 20% bonus pay. Every tile pays someone, so the house edge
- * comes from the bonus tiles (16% of rounds) paying lit fruits only part of their multiplier.
+ * Weights out of ~1,000,000; every fruit returns ~97.3–97.8%. Lucky / Super Lucky: ~1 in 2,270 rounds (about once a day).
  */
 export const LF_ITEMS: Record<string, { multiplier: number; weight: number }> = {
-  orange: { multiplier: 5, weight: 1680 },
-  lemon: { multiplier: 5, weight: 1680 },
-  grape: { multiplier: 5, weight: 1680 },
-  cherry: { multiplier: 5, weight: 1680 },
-  super_lucky: { multiplier: 0, weight: 400 },
-  apple: { multiplier: 10, weight: 795 },
-  watermelon: { multiplier: 15, weight: 500 },
-  mango: { multiplier: 25, weight: 264 },
-  strawberry: { multiplier: 45, weight: 107 },
-  lucky: { multiplier: 0, weight: 1214 },
+  orange: { multiplier: 5, weight: 194_300 },
+  lemon: { multiplier: 5, weight: 194_300 },
+  grape: { multiplier: 5, weight: 194_300 },
+  cherry: { multiplier: 5, weight: 194_300 },
+  super_lucky: { multiplier: 0, weight: 140 },
+  apple: { multiplier: 10, weight: 97_150 },
+  watermelon: { multiplier: 15, weight: 64_767 },
+  mango: { multiplier: 25, weight: 38_860 },
+  strawberry: { multiplier: 45, weight: 21_589 },
+  lucky: { multiplier: 0, weight: 300 },
 };
-/** Most a player may get back (%), fruit odds plus daily chests: the platform keeps at least 10%. */
-export const LF_MAX_RETURN_PCT = 90;
+/** Most a player may get back (%), fruit odds plus daily chests. */
+export const LF_MAX_RETURN_PCT = 98;
 export const LF_FRUITS = Object.keys(LF_ITEMS).filter((k) => LF_ITEMS[k].multiplier > 0);
-/** How many fruits light up for each bonus tile. */
-export const LF_BONUS_COUNT: Record<string, number> = { lucky: 2, super_lucky: 3 };
+/** Lucky lights the four 5x fruits (top row), Super Lucky the bottom row; each lit fruit pays its full multiplier. */
+export const LF_BONUS_FRUITS: Record<string, string[]> = {
+  lucky: ['orange', 'lemon', 'grape', 'cherry'],
+  super_lucky: ['apple', 'watermelon', 'mango', 'strawberry'],
+};
+/** Lucky + Super Lucky together, at most this many per IST day (may be none). */
+export const LF_BONUS_DAILY_MAX = 2;
 
 export const LF_CHIPS = [1_000, 5_000, 10_000, 50_000, 100_000] as const;
 export const LF_CHEST_TARGETS = [5_000_000, 50_000_000, 250_000_000, 500_000_000, 2_500_000_000] as const;
@@ -44,13 +47,11 @@ export const LF_CLOSE_GUARD_MS = 1500;
 export type LuckyFruitSettings = {
   enabled: boolean;
   weights: Record<string, number>;
-  bonusPct: number;
   maxRoundBet: number;
   chestRewards: number[];
 };
 
 export const LF_DEFAULTS = {
-  bonusPct: 20,
   maxRoundBet: 10_000_000,
   chestRewards: [0, 0, 0, 0, 0],
 };
@@ -76,19 +77,16 @@ export function validWeights(v: unknown): v is Record<string, number> {
 export function readSettings(extra: Record<string, unknown> | null | undefined): LuckyFruitSettings {
   const e = extra ?? {};
   const odds = withWeights(LF_ITEMS, e[LF_KEYS.weights]);
-  const pct = Number(e[LF_KEYS.bonusPct]);
   const max = Number(e[LF_KEYS.maxRoundBet]);
   const s = {
     enabled: e[LF_KEYS.enabled] === true,
     weights: Object.fromEntries(Object.entries(odds).map(([k, v]) => [k, v.weight])),
-    bonusPct: Number.isInteger(pct) && pct >= 0 && pct <= 100 ? pct : LF_DEFAULTS.bonusPct,
     maxRoundBet: Number.isSafeInteger(max) && max >= 1000 && max <= 1_000_000_000 ? max : LF_DEFAULTS.maxRoundBet,
     chestRewards: validChestRewards(e[LF_KEYS.chestRewards]) ? (e[LF_KEYS.chestRewards] as number[]) : LF_DEFAULTS.chestRewards,
   };
-  // Saved odds from before the 90% cap: fall back to the built-in ones rather than pay out too much.
+  // Saved odds that pay back over the cap (e.g. the old 16%-bonus odds): fall back to the built-in ones rather than pay out too much.
   if (returnError(s)) {
     s.weights = Object.fromEntries(Object.entries(LF_ITEMS).map(([k, v]) => [k, v.weight]));
-    s.bonusPct = LF_DEFAULTS.bonusPct;
     if (returnError(s)) s.chestRewards = LF_DEFAULTS.chestRewards;
   }
   return s;
@@ -101,7 +99,7 @@ export function chestReturnPct(chestRewards: number[]): number {
 }
 
 /** Why these settings pay back too much, or null. */
-export function returnError(s: Pick<LuckyFruitSettings, 'weights' | 'bonusPct' | 'chestRewards'>): string | null {
+export function returnError(s: Pick<LuckyFruitSettings, 'weights' | 'chestRewards'>): string | null {
   const fruit = Math.max(...Object.values(rtpByFruit(s)));
   const total = fruit + chestReturnPct(s.chestRewards);
   if (total <= LF_MAX_RETURN_PCT) return null;
@@ -112,20 +110,28 @@ export function settingsForApi(s: LuckyFruitSettings) {
   return {
     [LF_KEYS.enabled]: s.enabled,
     [LF_KEYS.weights]: s.weights,
-    [LF_KEYS.bonusPct]: s.bonusPct,
     [LF_KEYS.maxRoundBet]: s.maxRoundBet,
     [LF_KEYS.chestRewards]: s.chestRewards,
   };
 }
 
-/** Long-run payout share (%) when a player backs one fruit every round. */
-export function rtpByFruit(s: Pick<LuckyFruitSettings, 'weights' | 'bonusPct'>): Record<string, number> {
+/** Rounds in a day: 30 s betting + 8 s result. */
+const LF_ROUNDS_PER_DAY = 86_400 / (LF_BETTING_SECONDS + LF_RESULT_SECONDS);
+
+/**
+ * Long-run payout share (%) when a player backs one fruit every round. Past the daily cap a bonus draw is
+ * redrawn among the fruits, so fruit odds count over the fruits alone and a bonus tile at most the cap.
+ */
+export function rtpByFruit(s: Pick<LuckyFruitSettings, 'weights'>): Record<string, number> {
   const total = Object.values(s.weights).reduce((a, b) => a + b, 0);
-  const lit = Object.entries(LF_BONUS_COUNT).reduce((a, [k, n]) => a + (s.weights[k] / total) * (n / LF_FRUITS.length), 0);
+  const fruitTotal = LF_FRUITS.reduce((a, f) => a + s.weights[f], 0);
   return Object.fromEntries(
     LF_FRUITS.map((f) => {
       const m = LF_ITEMS[f].multiplier;
-      return [f, Math.round(((s.weights[f] / total) * m + lit * m * (s.bonusPct / 100)) * 10_000) / 100];
+      const bonus = Object.entries(LF_BONUS_FRUITS)
+        .filter(([, lit]) => lit.includes(f))
+        .reduce((a, [b]) => a + Math.min(s.weights[b] / total, LF_BONUS_DAILY_MAX / LF_ROUNDS_PER_DAY), 0);
+      return [f, Math.round(((s.weights[f] / fruitTotal) * m + bonus * m) * 10_000) / 100];
     }),
   );
 }
@@ -140,21 +146,17 @@ export function drawWinner(weights: Record<string, number>): string {
   return entries[0][0];
 }
 
-/** Lucky / Super Lucky: distinct random fruits light up. */
-export function drawBonusFruits(count: number): string[] {
-  const pool = [...LF_FRUITS];
-  const out: string[] = [];
-  for (let i = 0; i < count && pool.length; i++) out.push(pool.splice(randomInt(pool.length), 1)[0]);
-  return out;
+/** The round's draw: once today's Lucky / Super Lucky cap is used up, only fruits can win. */
+export function drawRound(weights: Record<string, number>, bonusToday: number): string {
+  if (bonusToday < LF_BONUS_DAILY_MAX) return drawWinner(weights);
+  return drawWinner(Object.fromEntries(Object.entries(weights).filter(([k]) => !LF_BONUS_FRUITS[k])));
 }
 
-/** What one bet pays once the round is decided. */
-export function betPayout(item: string, amount: bigint, winner: string, bonus: string[], bonusPct: number): bigint {
+/** What one bet pays once the round is decided: the winning fruit, or a fruit lit by Lucky / Super Lucky, pays its multiplier. */
+export function betPayout(item: string, amount: bigint, winner: string): bigint {
   const m = BigInt(LF_ITEMS[item]?.multiplier ?? 0);
   if (m === 0n) return 0n;
-  if (item === winner) return amount * m;
-  if (bonus.includes(item)) return (amount * m * BigInt(bonusPct)) / 100n;
-  return 0n;
+  return item === winner || LF_BONUS_FRUITS[winner]?.includes(item) ? amount * m : 0n;
 }
 
 const IST_OFFSET_MS = 330 * 60_000;

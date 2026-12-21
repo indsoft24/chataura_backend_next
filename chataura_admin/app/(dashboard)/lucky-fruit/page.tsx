@@ -7,7 +7,9 @@ import { Field, PageHeader, Switch } from '@/components/admin-ui';
 
 const ITEMS = ['orange', 'lemon', 'grape', 'cherry', 'super_lucky', 'apple', 'watermelon', 'mango', 'strawberry', 'lucky'];
 const MULT: Record<string, number> = { orange: 5, lemon: 5, grape: 5, cherry: 5, apple: 10, watermelon: 15, mango: 25, strawberry: 45, super_lucky: 0, lucky: 0 };
-const BONUS: Record<string, number> = { lucky: 2, super_lucky: 3 };
+const BONUS: Record<string, string[]> = { lucky: ['orange', 'lemon', 'grape', 'cherry'], super_lucky: ['apple', 'watermelon', 'mango', 'strawberry'] };
+const BONUS_DAILY_MAX = 2;
+const ROUNDS_PER_DAY = 86400 / 38;
 const FRUITS = ITEMS.filter((k) => MULT[k] > 0);
 const TARGETS = ['5M', '50M', '250M', '500M', '2.5B'];
 const label = (k: string) => k.replace('_', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -15,17 +17,23 @@ const label = (k: string) => k.replace('_', ' ').replace(/^./, (c) => c.toUpperC
 type Settings = {
   lucky_fruit_enabled: boolean;
   lucky_fruit_weights: Record<string, number>;
-  lucky_fruit_bonus_pay_pct: number;
   lucky_fruit_max_round_bet: number;
   lucky_fruit_chest_rewards: number[];
 };
 type Day = { day: string; bets: number; payout: number; players: number; rounds: number; rtp: number };
 
 /** Same formula as the server: long-run payout share (%) when one fruit is backed every round. */
-function rtpOf(w: Record<string, number>, pct: number) {
+function rtpOf(w: Record<string, number>) {
   const total = ITEMS.reduce((a, k) => a + (w[k] || 0), 0);
-  const lit = Object.entries(BONUS).reduce((a, [k, n]) => a + ((w[k] || 0) / total) * (n / FRUITS.length), 0);
-  return Object.fromEntries(FRUITS.map((f) => [f, Math.round((((w[f] || 0) / total) * MULT[f] + lit * MULT[f] * (pct / 100)) * 10000) / 100]));
+  const fruitTotal = FRUITS.reduce((a, k) => a + (w[k] || 0), 0);
+  return Object.fromEntries(
+    FRUITS.map((f) => {
+      const bonus = Object.entries(BONUS)
+        .filter(([, lit]) => lit.includes(f))
+        .reduce((a, [b]) => a + Math.min((w[b] || 0) / total, BONUS_DAILY_MAX / ROUNDS_PER_DAY), 0);
+      return [f, Math.round((((w[f] || 0) / fruitTotal) * MULT[f] + bonus * MULT[f]) * 10000) / 100];
+    }),
+  );
 }
 
 /** Lucky Fruit — one shared round for everyone; the server draws and pays. */
@@ -33,7 +41,6 @@ export default function LuckyFruitPage() {
   const { token } = useAdminAuth();
   const [enabled, setEnabled] = useState(false);
   const [weights, setWeights] = useState<Record<string, string>>({});
-  const [bonusPct, setBonusPct] = useState('20');
   const [maxBet, setMaxBet] = useState('10000000');
   const [chests, setChests] = useState<string[]>(['0', '0', '0', '0', '0']);
   const [days, setDays] = useState<Day[]>([]);
@@ -43,7 +50,6 @@ export default function LuckyFruitPage() {
   const apply = (s: Settings) => {
     setEnabled(s.lucky_fruit_enabled);
     setWeights(Object.fromEntries(ITEMS.map((k) => [k, String(s.lucky_fruit_weights[k])])));
-    setBonusPct(String(s.lucky_fruit_bonus_pay_pct));
     setMaxBet(String(s.lucky_fruit_max_round_bet));
     setChests(s.lucky_fruit_chest_rewards.map(String));
   };
@@ -66,7 +72,6 @@ export default function LuckyFruitPage() {
         body: JSON.stringify({
           lucky_fruit_enabled: enabled,
           lucky_fruit_weights: Object.fromEntries(ITEMS.map((k) => [k, Number(weights[k])])),
-          lucky_fruit_bonus_pay_pct: Number(bonusPct),
           lucky_fruit_max_round_bet: Number(maxBet),
           lucky_fruit_chest_rewards: chests.map(Number),
         }),
@@ -82,13 +87,13 @@ export default function LuckyFruitPage() {
 
   const numW = Object.fromEntries(ITEMS.map((k) => [k, Number(weights[k]) || 0]));
   const total = ITEMS.reduce((a, k) => a + numW[k], 0);
-  const rtp = total > 0 ? rtpOf(numW, Number(bonusPct) || 0) : {};
+  const rtp = total > 0 ? rtpOf(numW) : {};
 
   return (
     <main className="cp-page">
       <PageHeader
         title="Lucky Fruit"
-        subtitle="A shared 30-second round in the room games list. Players bet chips on fruits, the server draws the winner and pays in coins. Lucky lights 2 random fruits, Super Lucky lights 3."
+        subtitle="A shared 30-second round in the room games list. Players bet chips on fruits, the server draws the winner and pays in coins. Lucky lights the four x5 fruits, Super Lucky the bottom four; every lit fruit a player backed pays its full multiplier. Both together at most 2 times a day (IST), maybe none."
       />
       {msg && <div className={`cp-alert is-flush ${msg.ok ? 'is-success' : ''}`} style={{ marginBottom: 14 }}>{msg.text}</div>}
       <section className="cp-card">
@@ -104,9 +109,6 @@ export default function LuckyFruitPage() {
             <Switch label="Lucky Fruit enabled" checked={enabled} onChange={setEnabled} />
           </div>
           <div className="cp-form-grid is-2up">
-            <Field label="Lit fruit pays (% of its multiplier)" hint="When Lucky / Super Lucky lights a fruit you backed, you get this share of that fruit's multiplier.">
-              <div className="cp-unit"><input type="number" min={0} max={100} value={bonusPct} onChange={(e) => setBonusPct(e.target.value)} /><span>%</span></div>
-            </Field>
             <Field label="Max bet per player per round (coins)" hint="Total of all chips one player can put in one round.">
               <input type="number" min={1000} value={maxBet} onChange={(e) => setMaxBet(e.target.value)} />
             </Field>
@@ -120,9 +122,9 @@ export default function LuckyFruitPage() {
               {ITEMS.map((k) => (
                 <tr key={k}>
                   <td>{label(k)}</td>
-                  <td>{MULT[k] ? `x${MULT[k]}` : `Bonus (${BONUS[k]} fruits)`}</td>
+                  <td>{MULT[k] ? `x${MULT[k]}` : `Bonus (${k === 'lucky' ? 'top 4' : 'bottom 4'}, max ${BONUS_DAILY_MAX}/day)`}</td>
                   <td><input type="number" min={1} value={weights[k] ?? ''} onChange={(e) => setWeights({ ...weights, [k]: e.target.value })} /></td>
-                  <td>{total > 0 ? ((numW[k] / total) * 100).toFixed(2) : '–'}%</td>
+                  <td>{total > 0 ? ((numW[k] / total) * 100).toFixed(3) : '–'}%</td>
                   <td>{(rtp as Record<string, number>)[k] != null ? `${(rtp as Record<string, number>)[k].toFixed(2)}%` : '–'}</td>
                 </tr>
               ))}

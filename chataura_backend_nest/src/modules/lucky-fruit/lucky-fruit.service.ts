@@ -6,7 +6,7 @@ import { GameHistoryService } from '../game-history/game-history.service';
 import { LedgerService } from '../wallet/ledger.service';
 import {
   LF_BETTING_SECONDS,
-  LF_BONUS_COUNT,
+  LF_BONUS_FRUITS,
   LF_CHEST_TARGETS,
   LF_CHIPS,
   LF_CLOSE_GUARD_MS,
@@ -16,8 +16,7 @@ import {
   LF_RESULT_SECONDS,
   LuckyFruitSettings,
   betPayout,
-  drawBonusFruits,
-  drawWinner,
+  drawRound,
   istDay,
   istMidnight,
   readSettings,
@@ -62,9 +61,6 @@ export class LuckyFruitService {
   async updateSettings(patch: Record<string, unknown>, actorId: bigint) {
     if (patch[LF_KEYS.weights] !== undefined && !validWeights(patch[LF_KEYS.weights]))
       fail('BAD_SETTINGS', 'Weights: all 10 tiles, whole numbers 1 to 10,000,000');
-    const pct = patch[LF_KEYS.bonusPct];
-    if (pct !== undefined && !(Number.isInteger(pct) && (pct as number) >= 0 && (pct as number) <= 100))
-      fail('BAD_SETTINGS', 'Bonus pay must be 0 to 100');
     const max = patch[LF_KEYS.maxRoundBet];
     if (max !== undefined && !(Number.isSafeInteger(max) && (max as number) >= 1000 && (max as number) <= 1_000_000_000))
       fail('BAD_SETTINGS', 'Max bet per round must be 1,000 to 1,000,000,000');
@@ -75,7 +71,6 @@ export class LuckyFruitService {
     for (const k of Object.values(LF_KEYS)) if (patch[k] !== undefined) next[k] = patch[k];
     const err = returnError({
       weights: (next[LF_KEYS.weights] ?? {}) as Record<string, number>,
-      bonusPct: Number(next[LF_KEYS.bonusPct]),
       chestRewards: next[LF_KEYS.chestRewards] as number[],
     });
     if (err) fail('BAD_SETTINGS', err);
@@ -147,8 +142,11 @@ export class LuckyFruitService {
         const s = readSettings(
           (await tx.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } }))?.extraSettings as Record<string, unknown> | null,
         );
-        const winner = drawWinner(s.weights);
-        const bonus = LF_BONUS_COUNT[winner] ? drawBonusFruits(LF_BONUS_COUNT[winner]) : [];
+        const bonusToday = await tx.luckyFruitRound.count({
+          where: { phase: 'completed', closesAt: { gte: istMidnight() }, winningItem: { in: Object.keys(LF_BONUS_FRUITS) } },
+        });
+        const winner = drawRound(s.weights, bonusToday);
+        const bonus = LF_BONUS_FRUITS[winner] ?? [];
         const now = new Date();
         await tx.luckyFruitRound.update({
           where: { id },
@@ -157,7 +155,7 @@ export class LuckyFruitService {
         const bets = await tx.luckyFruitBet.findMany({ where: { roundId: id }, orderBy: { id: 'asc' } });
         const perUser = new Map<bigint, { bet: bigint; payout: bigint }>();
         for (const b of bets) {
-          const payout = betPayout(b.item, b.amount, winner, bonus, s.bonusPct);
+          const payout = betPayout(b.item, b.amount, winner);
           await tx.luckyFruitBet.update({ where: { id: b.id }, data: { payout, status: payout > 0n ? 'won' : 'lost' } });
           const u = perUser.get(b.userId) ?? { bet: 0n, payout: 0n };
           u.bet += b.amount;
@@ -273,7 +271,7 @@ export class LuckyFruitService {
       last_result: lastResult,
       chips: LF_CHIPS,
       max_round_bet: s.maxRoundBet,
-      bonus_pct: s.bonusPct,
+      bonus_pct: 100, // old apps show "a lit fruit pays N% of its multiplier"
     };
   }
 
