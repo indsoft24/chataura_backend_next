@@ -16,6 +16,11 @@ export class TtlMemo {
     return p;
   }
 
+  /** Forget one key, so the next get loads fresh. */
+  delete(key: string) {
+    this.m.delete(key);
+  }
+
   /** Forget every key (e.g. after an admin save), so the next get loads fresh. */
   clear() {
     this.m.clear();

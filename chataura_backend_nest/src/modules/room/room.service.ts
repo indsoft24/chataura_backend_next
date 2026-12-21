@@ -1,3 +1,4 @@
+import { TtlMemo } from '../../common/cache/ttl-memo';
 import { assertSvipLevel, SVIP_PRIVILEGE_LEVEL, assertKickable, assertThemeUsable } from '../svip/svip-gates';
 import { SvipChromeRow, svipClientFields, svipFullLevelOf, svipLevelOf } from '../svip/svip-chrome';
 import { bandForXp, ensureLaravelLevelBands } from '../gamification/level-bands';
@@ -124,6 +125,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
    * in Postgres (RoomStateService) — nothing about room state is kept in this process.
    */
   private stateChanged(roomId: string) {
+    this.usersMemo.delete(roomId);
     this.roomState.changed(roomId);
   }
 
@@ -1137,8 +1139,24 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     return this.agora.buildToken(room.agoraChannelName, agoraUid, publisher);
   }
 
-  async users(id: string) {
+  /** Member list per room: every phone asks for it when someone joins, so one load is shared. */
+  private readonly usersMemo = new TtlMemo(500);
+
+  /**
+   * Room members, `limit` per page (0 = all). The full list is loaded once per room per 2 s
+   * (and fresh after any join / leave / seat change) and pages are cut from it.
+   */
+  async users(id: string, page = 1, limit = 0) {
     const room = await this.findRoom(id);
+    const { users } = await this.usersMemo.get(room.id, 2_000, () => this.usersUncached(room.id));
+    if (limit <= 0) return { users, has_more: false };
+    const size = Math.min(limit, 100);
+    const from = (Math.max(page, 1) - 1) * size;
+    return { users: users.slice(from, from + size), has_more: from + size < users.length };
+  }
+
+  private async usersUncached(roomId: string) {
+    const room = { id: roomId };
     // "In the room" has one definition: is_active (maintained by the cleanup job).
     const members = await this.prisma.roomMember.findMany({
       where: {
