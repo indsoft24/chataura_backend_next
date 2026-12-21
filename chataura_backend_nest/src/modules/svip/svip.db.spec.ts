@@ -98,6 +98,19 @@ run('SVIP by recharge (real DB)', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: uid } })).selectedFrameId).toBe(frame.id);
   });
 
+  it('a gift upgrade wears the new level frame (not the old one)', async () => {
+    const u3 = (await prisma.user.create({ data: { password: 'x', displayId: `up${tag}` } })).id;
+    const frames = await Promise.all([1, 2].map((l) => prisma.frame.upsert({
+      where: { slug: `svip${l}_frame` },
+      create: { name: `SVIP ${l}`, slug: `svip${l}_frame`, category: 'svip', isActive: true },
+      update: { isActive: true },
+    })));
+    await prisma.$transaction((tx) => svc.giftInTx(tx as never, u3, 1, 30, 'admin', false));
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u3 } })).selectedFrameId).toBe(frames[0].id);
+    await prisma.$transaction((tx) => svc.giftInTx(tx as never, u3, 2, 30, 'admin', false));
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: u3 } })).selectedFrameId).toBe(frames[1].id);
+  });
+
   it('the minute sweep finds the user by their new recharge', async () => {
     const u2 = (await prisma.user.create({ data: { password: 'x', displayId: `sw${tag}` } })).id;
     await prisma.coinPurchaseTransaction.create({

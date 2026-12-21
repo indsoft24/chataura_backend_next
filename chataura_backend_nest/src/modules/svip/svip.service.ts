@@ -361,7 +361,7 @@ export class SvipService {
           ...(plan.kind === 'buy' ? ALL_ITEMS_ON : {}),
         };
         await tx.userSvip.upsert({ where: { userId }, create: { userId, ...data }, update: data });
-        await this.grantItems(tx, userId, plan.level, graceEndsAt(periodEndsAt, settings.graceDays), plan.kind === 'buy');
+        await this.grantItems(tx, userId, plan.level, graceEndsAt(periodEndsAt, settings.graceDays), plan.kind !== 'renew');
         for (const sp of spends)
           await tx.svipCoinSpend.create({
             data: { userId, lotKey: sp.key, coins: BigInt(sp.coins), level: plan.level, kind: plan.kind },
@@ -1064,7 +1064,8 @@ export class SvipService {
       userId,
       level,
       graceEndsAt(plan.periodEndsAt, graceFor({ source }, settings.graceDays)),
-      fresh,
+      // A higher level wears its own frame / bar (it used to keep the old level's).
+      fresh || plan.kind === 'upgrade',
     );
     return { kind: plan.kind, periodEndsAt: plan.periodEndsAt };
   }
