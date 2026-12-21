@@ -179,8 +179,8 @@ export class RoomController {
 
   @Public()
   @Get('rooms/:id/users')
-  users(@Param('id') id: string) {
-    return this.rooms.users(id);
+  users(@Param('id') id: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    return this.rooms.users(id, Number(page) || 1, Number(limit) || 0);
   }
 
   @Get('rooms/:id/is-blocked')

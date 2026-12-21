@@ -784,85 +784,45 @@ export class RoomGiftingService {
     return this.memo.get(`stats:${room.id}`, 5_000, () => this.giftStatsUncached(room.id));
   }
 
+  /**
+   * Totals added up in Postgres (index coin_transactions_gift_room_idx): every room gift row
+   * carries meta.room_id, so this never loads the room's whole gift history into the API.
+   */
   private async giftStatsUncached(roomId: string) {
-    const room = { id: roomId };
-    const rows = await this.prisma.coinTransaction.findMany({
-      where: {
-        type: 'GIFT',
-        coinAmount: { lt: 0 },
-        OR: [
-          { referenceId: { startsWith: `room_${room.id}_` } },
-          { meta: { path: ['room_id'], equals: room.id } },
-        ],
-      },
-      include: { user: true },
-      orderBy: { id: 'desc' },
+    type Row = { id: bigint; name: string | null; avatar: string | null; coins: bigint; gift_count: bigint };
+    const [senders, receivers] = await Promise.all([
+      this.prisma.$queryRaw<Row[]>`
+        SELECT t.user_id AS id, COALESCE(u.display_name, u.name) AS name, u.avatar_url AS avatar,
+               SUM(ABS(t.coin_amount))::bigint AS coins, COUNT(*)::bigint AS gift_count
+        FROM coin_transactions t JOIN users u ON u.id = t.user_id
+        WHERE t.type = 'GIFT' AND t.coin_amount < 0 AND t.meta->>'room_id' = ${roomId}
+        GROUP BY t.user_id, u.display_name, u.name, u.avatar_url`,
+      this.prisma.$queryRaw<Row[]>`
+        SELECT r.rid AS id, COALESCE(u.display_name, u.name) AS name, u.avatar_url AS avatar,
+               r.coins, r.gift_count
+        FROM (
+          SELECT (t.meta->>'receiver_id')::bigint AS rid,
+                 SUM(ABS(t.coin_amount))::bigint AS coins, COUNT(*)::bigint AS gift_count
+          FROM coin_transactions t
+          WHERE t.type = 'GIFT' AND t.coin_amount < 0 AND t.meta->>'room_id' = ${roomId}
+            AND (t.meta->>'receiver_id') ~ '^[1-9][0-9]*$'
+          GROUP BY 1
+        ) r LEFT JOIN users u ON u.id = r.rid`,
+    ]);
+    const view = (r: Row) => ({
+      user_id: Number(r.id),
+      name: r.name,
+      avatar: r.avatar,
+      coins: Number(r.coins),
+      gift_count: Number(r.gift_count),
     });
-    const senders = new Map<
-      string,
-      {
-        user_id: number;
-        name: string | null;
-        avatar: string | null;
-        coins: number;
-        gift_count: number;
-      }
-    >();
-    const receivers = new Map<
-      string,
-      {
-        user_id: number;
-        name: string | null;
-        avatar: string | null;
-        coins: number;
-        gift_count: number;
-      }
-    >();
-    let totalCoins = 0;
-    for (const row of rows) {
-      const coins = Math.abs(Number(row.coinAmount));
-      totalCoins += coins;
-      const sid = Number(row.userId);
-      const prev = senders.get(String(sid));
-      senders.set(String(sid), {
-        user_id: sid,
-        name: row.user.displayName ?? row.user.name,
-        avatar: row.user.avatarUrl,
-        coins: (prev?.coins ?? 0) + coins,
-        gift_count: (prev?.gift_count ?? 0) + 1,
-      });
-      const meta = (row.meta ?? {}) as { receiver_id?: number };
-      if (meta.receiver_id) {
-        const rid = Number(meta.receiver_id);
-        const rprev = receivers.get(String(rid));
-        receivers.set(String(rid), {
-          user_id: rid,
-          name: rprev?.name ?? null,
-          avatar: rprev?.avatar ?? null,
-          coins: (rprev?.coins ?? 0) + coins,
-          gift_count: (rprev?.gift_count ?? 0) + 1,
-        });
-      }
-    }
-    const recvIds = [...receivers.keys()].map((k) => BigInt(k));
-    if (recvIds.length) {
-      const users = await this.prisma.user.findMany({
-        where: { id: { in: recvIds } },
-      });
-      for (const u of users) {
-        const rec = receivers.get(String(Number(u.id)));
-        if (rec) {
-          rec.name = u.displayName ?? u.name;
-          rec.avatar = u.avatarUrl;
-        }
-      }
-    }
+    const s = senders.map(view).sort((a, b) => b.coins - a.coins);
     return {
-      room_id: room.id,
-      total_coins: totalCoins,
-      gift_count: rows.length,
-      senders: [...senders.values()].sort((a, b) => b.coins - a.coins),
-      receivers: [...receivers.values()].sort((a, b) => b.coins - a.coins),
+      room_id: roomId,
+      total_coins: s.reduce((n, x) => n + x.coins, 0),
+      gift_count: s.reduce((n, x) => n + x.gift_count, 0),
+      senders: s,
+      receivers: receivers.map(view).sort((a, b) => b.coins - a.coins),
     };
   }
 
