@@ -19,6 +19,12 @@ export class GameHistoryController {
   }
 
   @Throttle({ default: { limit: 60, ttl: seconds(60) } })
+  @Get('ticker')
+  ticker(@Query('game') game?: string) {
+    return this.history.ticker(game);
+  }
+
+  @Throttle({ default: { limit: 60, ttl: seconds(60) } })
   @Get('summary')
   summary(@CurrentUser() user: AuthUser, @Query('game') game?: string) {
     return this.history.summary(user.id, game);

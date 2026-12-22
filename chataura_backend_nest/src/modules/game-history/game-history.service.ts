@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { TtlMemo } from '../../common/cache/ttl-memo';
 import {
   HistoryGame,
   HistoryResult,
@@ -17,7 +18,35 @@ const IST_OFFSET_MS = 330 * 60_000;
 
 @Injectable()
 export class GameHistoryService {
+  private readonly tickerMemo = new TtlMemo(20);
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /** Public feed for a game's hint line: latest winners and today's (IST) top winners. Cached 10 s, shared by all players. */
+  ticker(game: unknown) {
+    const g = parseGame(game);
+    if (!g) return { recent_wins: [], today_top: [] };
+    return this.tickerMemo.get(g, 10_000, async () => {
+      const istNow = new Date(Date.now() + IST_OFFSET_MS);
+      const dayStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - IST_OFFSET_MS);
+      const [recent, top] = await Promise.all([
+        this.prisma.$queryRaw<Array<{ name: string | null; payout: bigint; item: string | null }>>`
+          SELECT COALESCE(u.display_name, u.name) AS name, h.payout, h.detail->>'winning_item' AS item
+          FROM game_history h JOIN users u ON u.id = h.user_id
+          WHERE h.game = ${g} AND h.result = 'win' AND h.settled_at > now() - interval '6 hours'
+          ORDER BY h.settled_at DESC LIMIT 8`,
+        this.prisma.$queryRaw<Array<{ name: string | null; won: bigint }>>`
+          SELECT COALESCE(u.display_name, u.name) AS name, SUM(h.payout)::bigint AS won
+          FROM game_history h JOIN users u ON u.id = h.user_id
+          WHERE h.game = ${g} AND h.settled_at >= ${dayStart} AND h.payout > 0
+          GROUP BY h.user_id, u.display_name, u.name ORDER BY won DESC LIMIT 3`,
+      ]);
+      return {
+        recent_wins: recent.map((r) => ({ name: r.name ?? 'Player', payout: Number(r.payout), item: r.item })),
+        today_top: top.map((r) => ({ name: r.name ?? 'Player', won: Number(r.won) })),
+      };
+    });
+  }
 
   /** One row for a single spin (Lucky Slots, Lucky Spin). Call inside the transaction that moved the coins. */
   async recordOne(
