@@ -2073,6 +2073,8 @@ model LuckyFruitRound {
   /// Fruits lit by Lucky / Super Lucky (empty for a plain fruit win)
   bonusItems  Json?          @map("bonus_items")
   settledAt   DateTime?      @map("settled_at") @db.Timestamptz(6)
+  /// Pool carried to the next round after this one paid (bets x (100 - edge)% + pool before - payout)
+  poolAfter   BigInt         @default(0) @map("pool_after")
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
   bets LuckyFruitBet[]

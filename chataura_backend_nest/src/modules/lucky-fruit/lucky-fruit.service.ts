@@ -16,14 +16,15 @@ import {
   LF_RESULT_SECONDS,
   LuckyFruitSettings,
   betPayout,
-  drawRound,
   istDay,
   istMidnight,
   readSettings,
+  resolveRound,
   returnError,
   rtpByFruit,
   settingsForApi,
   validChestRewards,
+  validHouseEdge,
   validWeights,
 } from './lucky-fruit.rules';
 import { clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
@@ -55,7 +56,8 @@ export class LuckyFruitService {
 
   async adminView() {
     const s = await this.settings();
-    return { ...settingsForApi(s), rtp: rtpByFruit(s), multipliers: Object.fromEntries(Object.entries(LF_ITEMS).map(([k, v]) => [k, v.multiplier])) };
+    const last = await this.prisma.luckyFruitRound.findFirst({ where: { phase: 'completed' }, orderBy: { id: 'desc' }, select: { poolAfter: true } });
+    return { ...settingsForApi(s), pool: Number(last?.poolAfter ?? 0n), rtp: rtpByFruit(s), multipliers: Object.fromEntries(Object.entries(LF_ITEMS).map(([k, v]) => [k, v.multiplier])) };
   }
 
   async updateSettings(patch: Record<string, unknown>, actorId: bigint) {
@@ -67,11 +69,12 @@ export class LuckyFruitService {
     if (patch[LF_KEYS.chestRewards] !== undefined && !validChestRewards(patch[LF_KEYS.chestRewards]))
       fail('BAD_SETTINGS', 'Chest rewards: 5 whole numbers, 0 to 1,000,000,000');
     if (patch[LF_KEYS.enabled] !== undefined && typeof patch[LF_KEYS.enabled] !== 'boolean') fail('BAD_SETTINGS', 'Enabled must be true or false');
+    if (patch[LF_KEYS.houseEdgePct] !== undefined && !validHouseEdge(patch[LF_KEYS.houseEdgePct])) fail('BAD_SETTINGS', 'House edge must be a whole number, 5 to 50');
     const next = { ...settingsForApi(await this.settings()) } as Record<string, unknown>;
     for (const k of Object.values(LF_KEYS)) if (patch[k] !== undefined) next[k] = patch[k];
     const err = returnError({
-      weights: (next[LF_KEYS.weights] ?? {}) as Record<string, number>,
       chestRewards: next[LF_KEYS.chestRewards] as number[],
+      houseEdgePct: next[LF_KEYS.houseEdgePct] as number,
     });
     if (err) fail('BAD_SETTINGS', err);
     const s = readSettings(next);
@@ -142,17 +145,28 @@ export class LuckyFruitService {
         const s = readSettings(
           (await tx.adminSetting.findUnique({ where: { id: 1 }, select: { extraSettings: true } }))?.extraSettings as Record<string, unknown> | null,
         );
-        const bonusToday = await tx.luckyFruitRound.count({
-          where: { phase: 'completed', closesAt: { gte: istMidnight() }, winningItem: { in: Object.keys(LF_BONUS_FRUITS) } },
+        // One round settles at a time (FOR UPDATE above + this lock), so the pool carried from the last round is never read twice.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('lucky_fruit_pool'))`;
+        const recent = await tx.luckyFruitRound.findMany({
+          where: { phase: 'completed' },
+          orderBy: { id: 'desc' },
+          take: 3,
+          select: { winningItem: true, poolAfter: true },
         });
-        const winner = drawRound(s.weights, bonusToday);
+        const bets = await tx.luckyFruitBet.findMany({ where: { roundId: id }, orderBy: { id: 'asc' } });
+        const { winner, poolAfter } = resolveRound({
+          weights: s.weights,
+          bets,
+          pool: recent[0]?.poolAfter ?? 0n,
+          houseEdgePct: s.houseEdgePct,
+          recentWinners: recent.map((r) => r.winningItem ?? ''),
+        });
         const bonus = LF_BONUS_FRUITS[winner] ?? [];
         const now = new Date();
         await tx.luckyFruitRound.update({
           where: { id },
-          data: { phase: 'completed', winningItem: winner, bonusItems: bonus, settledAt: now },
+          data: { phase: 'completed', winningItem: winner, bonusItems: bonus, settledAt: now, poolAfter },
         });
-        const bets = await tx.luckyFruitBet.findMany({ where: { roundId: id }, orderBy: { id: 'asc' } });
         const perUser = new Map<bigint, { bet: bigint; payout: bigint }>();
         for (const b of bets) {
           const payout = betPayout(b.item, b.amount, winner);

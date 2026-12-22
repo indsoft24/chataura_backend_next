@@ -7,10 +7,6 @@ import { Field, PageHeader, Switch } from '@/components/admin-ui';
 
 const ITEMS = ['orange', 'lemon', 'grape', 'cherry', 'super_lucky', 'apple', 'watermelon', 'mango', 'strawberry', 'lucky'];
 const MULT: Record<string, number> = { orange: 5, lemon: 5, grape: 5, cherry: 5, apple: 10, watermelon: 15, mango: 25, strawberry: 45, super_lucky: 0, lucky: 0 };
-const BONUS: Record<string, string[]> = { lucky: ['orange', 'lemon', 'grape', 'cherry'], super_lucky: ['apple', 'watermelon', 'mango', 'strawberry'] };
-const BONUS_DAILY_MAX = 2;
-const ROUNDS_PER_DAY = 86400 / 38;
-const FRUITS = ITEMS.filter((k) => MULT[k] > 0);
 const TARGETS = ['5M', '50M', '250M', '500M', '2.5B'];
 const label = (k: string) => k.replace('_', ' ').replace(/^./, (c) => c.toUpperCase());
 
@@ -19,22 +15,10 @@ type Settings = {
   lucky_fruit_weights: Record<string, number>;
   lucky_fruit_max_round_bet: number;
   lucky_fruit_chest_rewards: number[];
+  lucky_fruit_house_edge_pct: number;
+  pool: number;
 };
 type Day = { day: string; bets: number; payout: number; players: number; rounds: number; rtp: number };
-
-/** Same formula as the server: long-run payout share (%) when one fruit is backed every round. */
-function rtpOf(w: Record<string, number>) {
-  const total = ITEMS.reduce((a, k) => a + (w[k] || 0), 0);
-  const fruitTotal = FRUITS.reduce((a, k) => a + (w[k] || 0), 0);
-  return Object.fromEntries(
-    FRUITS.map((f) => {
-      const bonus = Object.entries(BONUS)
-        .filter(([, lit]) => lit.includes(f))
-        .reduce((a, [b]) => a + Math.min((w[b] || 0) / total, BONUS_DAILY_MAX / ROUNDS_PER_DAY), 0);
-      return [f, Math.round((((w[f] || 0) / fruitTotal) * MULT[f] + bonus * MULT[f]) * 10000) / 100];
-    }),
-  );
-}
 
 /** Lucky Fruit — one shared round for everyone; the server draws and pays. */
 export default function LuckyFruitPage() {
@@ -43,6 +27,8 @@ export default function LuckyFruitPage() {
   const [weights, setWeights] = useState<Record<string, string>>({});
   const [maxBet, setMaxBet] = useState('10000000');
   const [chests, setChests] = useState<string[]>(['0', '0', '0', '0', '0']);
+  const [edge, setEdge] = useState('15');
+  const [pool, setPool] = useState(0);
   const [days, setDays] = useState<Day[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -52,6 +38,8 @@ export default function LuckyFruitPage() {
     setWeights(Object.fromEntries(ITEMS.map((k) => [k, String(s.lucky_fruit_weights[k])])));
     setMaxBet(String(s.lucky_fruit_max_round_bet));
     setChests(s.lucky_fruit_chest_rewards.map(String));
+    setEdge(String(s.lucky_fruit_house_edge_pct));
+    setPool(s.pool);
   };
 
   const load = useCallback(async () => {
@@ -74,6 +62,7 @@ export default function LuckyFruitPage() {
           lucky_fruit_weights: Object.fromEntries(ITEMS.map((k) => [k, Number(weights[k])])),
           lucky_fruit_max_round_bet: Number(maxBet),
           lucky_fruit_chest_rewards: chests.map(Number),
+          lucky_fruit_house_edge_pct: Number(edge),
         }),
       });
       apply(res.data);
@@ -87,13 +76,12 @@ export default function LuckyFruitPage() {
 
   const numW = Object.fromEntries(ITEMS.map((k) => [k, Number(weights[k]) || 0]));
   const total = ITEMS.reduce((a, k) => a + numW[k], 0);
-  const rtp = total > 0 ? rtpOf(numW) : {};
 
   return (
     <main className="cp-page">
       <PageHeader
         title="Lucky Fruit"
-        subtitle="A shared 30-second round in the room games list. Players bet chips on fruits, the server draws the winner and pays in coins. Lucky lights the four x5 fruits, Super Lucky the bottom four; every lit fruit a player backed pays its full multiplier. Both together at most 2 times a day (IST), maybe none."
+        subtitle="A shared 30-second round in the room games list. Players bet chips on fruits, the server draws the winner and pays in coins. Lucky lights the four x5 fruits, Super Lucky the bottom four; every lit fruit a player backed pays its full multiplier. Each round pays out at most its bets minus the house edge, plus the pool saved from earlier rounds; a tile that would pay more cannot land that round."
       />
       {msg && <div className={`cp-alert is-flush ${msg.ok ? 'is-success' : ''}`} style={{ marginBottom: 14 }}>{msg.text}</div>}
       <section className="cp-card">
@@ -112,27 +100,29 @@ export default function LuckyFruitPage() {
             <Field label="Max bet per player per round (coins)" hint="Total of all chips one player can put in one round.">
               <input type="number" min={1000} value={maxBet} onChange={(e) => setMaxBet(e.target.value)} />
             </Field>
+            <Field label="House edge (%)" hint={`5 to 50. Company keeps this share of all bets. Pool now: ${pool.toLocaleString()} coins.`}>
+              <input type="number" min={5} max={50} value={edge} onChange={(e) => setEdge(e.target.value)} />
+            </Field>
           </div>
 
           <h3 style={{ margin: '18px 0 6px' }}>Tile weights</h3>
-          <p className="cp-toggle-hint">Chance = weight ÷ total ({total.toLocaleString()}). Multipliers are fixed (the app shows them). Return = share of bets paid back when a player backs that fruit every round.</p>
+          <p className="cp-toggle-hint">Chance = weight ÷ total ({total.toLocaleString()}). Multipliers are fixed (the app shows them). Weights only set how often a tile lands when the pool can pay it.</p>
           <table className="cp-table">
-            <thead><tr><th>Tile</th><th>Multiplier</th><th>Weight</th><th>Chance</th><th>Return</th></tr></thead>
+            <thead><tr><th>Tile</th><th>Multiplier</th><th>Weight</th><th>Chance</th></tr></thead>
             <tbody>
               {ITEMS.map((k) => (
                 <tr key={k}>
                   <td>{label(k)}</td>
-                  <td>{MULT[k] ? `x${MULT[k]}` : `Bonus (${k === 'lucky' ? 'top 4' : 'bottom 4'}, max ${BONUS_DAILY_MAX}/day)`}</td>
+                  <td>{MULT[k] ? `x${MULT[k]}` : `Bonus (${k === 'lucky' ? 'top 4' : 'bottom 4'})`}</td>
                   <td><input type="number" min={1} value={weights[k] ?? ''} onChange={(e) => setWeights({ ...weights, [k]: e.target.value })} /></td>
                   <td>{total > 0 ? ((numW[k] / total) * 100).toFixed(3) : '–'}%</td>
-                  <td>{(rtp as Record<string, number>)[k] != null ? `${(rtp as Record<string, number>)[k].toFixed(2)}%` : '–'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
           <h3 style={{ margin: '18px 0 6px' }}>Turnover chests (per day, IST)</h3>
-          <p className="cp-toggle-hint">A player who bets this much today can open the chest once a day. 0 = the chest gives nothing yet.</p>
+          <p className="cp-toggle-hint">A player who bets this much today can open the chest once a day. 0 = the chest gives nothing yet. Chests are paid outside the pool, so they may give back at most half the house edge.</p>
           <div className="cp-form-grid is-2up">
             {TARGETS.map((t, i) => (
               <Field key={t} label={`Chest ${t} — reward coins`}>
