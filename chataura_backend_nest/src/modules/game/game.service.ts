@@ -436,6 +436,14 @@ export class GameService {
       user_bet_amount: bets.reduce((s, b) => s + Number(b.chipAmount), 0),
       user_bets: userBets,
       pools,
+      recent_history: await this.cached('lucky77_history', async () =>
+        (await this.prisma.lucky77Round.findMany({ where: { phase: 'completed' }, orderBy: { id: 'desc' }, take: 10 })).map((r) => ({
+          round_id: Number(r.id),
+          winning_item: r.winningItem,
+          multiplier: r.winningMultiplier,
+          settled_at: r.settledAt?.toISOString() ?? null,
+        })),
+      ),
     };
   }
 
