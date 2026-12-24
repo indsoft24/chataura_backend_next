@@ -379,9 +379,14 @@ export class UserService {
       where: { id: userId },
       include: { selectedFrame: true, selectedRoleFrame: true, svip: true },
     });
-    const [counts, medals] = await Promise.all([this.rawCounts(userId), wornMedals(this.prisma, userId)]);
+    const [counts, medals, rechargeLevel] = await Promise.all([
+      this.rawCounts(userId),
+      wornMedals(this.prisma, userId),
+      rechargeLevelFor(this.prisma, userId),
+    ]);
+    const achievements = await achievementMedals(this.prisma, userId, svipLevelOf(user.svip), rechargeLevel, user.level);
     const band = bandForXp(Number(user.xp), bands);
-    return { ...profileForApi(user, counts, band), worn_medals: medals };
+    return { ...profileForApi(user, counts, band), worn_medals: medals, achievement_medals: achievements };
   }
 
   async updateMe(
