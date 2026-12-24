@@ -359,11 +359,17 @@ export class UserService {
         },
       }));
     }
-    const [counts, medals] = await Promise.all([this.countsFor(userId), wornMedals(this.prisma, userId)]);
+    const [counts, medals, rechargeLevel] = await Promise.all([
+      this.countsFor(userId),
+      wornMedals(this.prisma, userId),
+      rechargeLevelFor(this.prisma, userId),
+    ]);
+    const achievements = await achievementMedals(this.prisma, userId, svipLevelOf(user.svip), rechargeLevel, user.level);
     return {
       ...userForApi(user, user.selectedFrame, user.selectedRoleFrame),
       ...counts,
       worn_medals: medals,
+      achievement_medals: achievements,
     };
   }
 
