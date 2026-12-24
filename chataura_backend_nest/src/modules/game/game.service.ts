@@ -444,6 +444,11 @@ export class GameService {
           settled_at: r.settledAt?.toISOString() ?? null,
         })),
       ),
+      // Who won the last finished round, for the "last round" strip.
+      last_round_winners: await this.cached('lucky77_last_winners', async () => {
+        const last = await this.prisma.lucky77Round.findFirst({ where: { phase: 'completed' }, orderBy: { id: 'desc' }, select: { id: true } });
+        return last ? this.luckyRoundWinners(last.id, 5) : [];
+      }),
     };
   }
 
@@ -660,7 +665,7 @@ export class GameService {
       phase: 'completed',
       seconds_remaining: secondsRemaining(next.bettingEndsAt),
       next_round_id: Number(next.id),
-      round_winners: await this.luckyRoundWinners(roundId),
+      round_winners: await this.luckyRoundWinners(roundId, 5),
     };
   }
 
