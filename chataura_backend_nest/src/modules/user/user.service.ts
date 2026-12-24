@@ -2,6 +2,8 @@ import { REFERRAL_APPLY_DAYS, REFERRAL_REJECTIONS, referrerIsActive, withinRefer
 import { recordVisit } from '../svip/svip-visits';
 import { SVIP_STEALTH_LEVEL, svipLevelFor } from '../svip/svip-gates';
 import { wornMedals } from '../medal/medal.rules';
+import { achievementMedals } from '../medal/achievements';
+import { svipLevelOf } from '../svip/svip-chrome';
 import { rechargeLevelFor } from '../recharge-level/recharge-level.rules';
 import { withUniqueDisplayId } from './display-id';
 import { addReferralLink } from './referral-tree';
@@ -729,6 +731,9 @@ export class UserService {
       wornMedals(this.prisma, resolvedTargetId),
       rechargeLevelFor(this.prisma, resolvedTargetId),
     ]);
+    const achievements = await achievementMedals(
+      this.prisma, resolvedTargetId, svipLevelOf(user.svip), rechargeLevel, user.level,
+    );
     let isFollowing = false;
     let isFriend = false;
     let relationshipStatus = 'none';
@@ -825,6 +830,7 @@ export class UserService {
       is_private: user.isPrivate || user.privateAccount,
       worn_medals: medals,
       recharge_level: rechargeLevel,
+      achievement_medals: achievements,
       current_room: currentRoom,
       is_in_room: !!currentRoom,
     };
