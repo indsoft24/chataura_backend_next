@@ -1,3 +1,5 @@
+import { META_PIXEL } from './meta-pixel';
+
 export interface LandingPageConfig {
   appName: string;
   baseUrl: string;
@@ -562,6 +564,7 @@ export function renderLandingPage(config: LandingPageConfig): string {
             margin-top: 1.5rem;
         }
     </style>
+${META_PIXEL}
 </head>
 <body>
     <div class="aurora" aria-hidden="true"></div>

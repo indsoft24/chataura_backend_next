@@ -1,3 +1,5 @@
+import { META_PIXEL } from './meta-pixel';
+
 export function renderLegalLayout(title: string, content: string, updatedDate = 'October 13, 2026'): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -186,6 +188,7 @@ export function renderLegalLayout(title: string, content: string, updatedDate = 
             .meta-card { grid-template-columns: 1fr; }
         }
     </style>
+${META_PIXEL}
 </head>
 <body>
     <div class="container">

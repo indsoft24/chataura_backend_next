@@ -1,3 +1,5 @@
+import { META_PIXEL } from './meta-pixel';
+
 export function renderReferralPage(
   referralCode: string | null,
   baseUrl = 'https://chataura.in',
@@ -175,6 +177,7 @@ export function renderReferralPage(
             line-height: 1.4;
         }
     </style>
+${META_PIXEL}
 </head>
 <body>
     <div class="aurora"></div>
