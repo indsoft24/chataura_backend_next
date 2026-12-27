@@ -640,6 +640,7 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
         ...(typeof body.title === 'string' ? { title: body.title } : {}),
         ...(cover !== undefined ? { coverImageUrl: cover } : {}),
         ...(wantsCountry ? { allowedCountry: nextCountry } : {}),
+        ...(body.seat_mode === SEAT_MODE_DIRECT || body.seat_mode === SEAT_MODE_REQUEST ? { seatMode: body.seat_mode } : {}),
         ...(typeof body.description === 'string'
           ? { description: body.description }
           : {}),

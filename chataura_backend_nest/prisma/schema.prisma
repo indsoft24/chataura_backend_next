@@ -70,6 +70,9 @@ model User {
   suspendedUntil            DateTime?     @map("suspended_until") @db.Timestamptz(6)
   accountStatus             AccountStatus @default(active) @map("account_status")
   deletedAt                 DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  /// Login email / phone of a self-deleted account, kept 30 days so support can bring it back; then cleared.
+  deletedEmail              String?       @map("deleted_email") @db.VarChar(255)
+  deletedPhone              String?       @map("deleted_phone") @db.VarChar(32)
   isStarAccount             Boolean       @default(false) @map("is_star_account")
   starRank                  Int?          @map("star_rank")
   starBioTag                String?       @map("star_bio_tag") @db.VarChar(255)

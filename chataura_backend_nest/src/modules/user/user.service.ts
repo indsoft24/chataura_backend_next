@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, promises as fsp } from 'fs';
 import { toWebp } from '../media/compress-image';
 import { basename, resolve } from 'path';
 import { pipeline } from 'stream/promises';
+import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TestDevicesService } from './test-devices.service';
@@ -1326,9 +1327,13 @@ export class UserService {
   }
 
   async deleteAccount(userId: bigint) {
+    const { email, phone } = await this.requireUser(userId);
     await this.prisma.user.update({
       where: { id: userId },
       data: {
+        // Freed for a new signup, but kept aside so support can restore the account (see purgeDeletedLogins).
+        deletedEmail: email,
+        deletedPhone: phone,
         accountStatus: 'deleted',
         deletedAt: new Date(),
         email: `deleted_${userId}@deleted.local`,
@@ -1337,6 +1342,18 @@ export class UserService {
     });
     await this.prisma.refreshToken.deleteMany({ where: { userId } });
     return { message: 'Account deleted' };
+  }
+
+  /** After 30 days a deleted account's saved email / phone is erased; the delete-account page promises this. */
+  @Cron('15 4 * * *')
+  async purgeDeletedLogins() {
+    await this.prisma.user.updateMany({
+      where: {
+        deletedAt: { lt: new Date(Date.now() - 30 * 86_400_000) },
+        OR: [{ deletedEmail: { not: null } }, { deletedPhone: { not: null } }],
+      },
+      data: { deletedEmail: null, deletedPhone: null },
+    });
   }
 
   private async requireUser(id: bigint) {

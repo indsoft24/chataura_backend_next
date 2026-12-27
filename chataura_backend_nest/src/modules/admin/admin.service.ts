@@ -417,6 +417,8 @@ export class AdminService {
       users: rows.map((user) => ({
         ...userForApi(user),
         status: this.adminUserStatus(user),
+        // Restoring needs a typed email: deleted by the user, and the saved email is gone.
+        restore_needs_email: !!user.email?.endsWith('@deleted.local') && !user.deletedEmail,
         is_suspended: user.isSuspended,
         suspended_reason: user.suspendedReason,
       })),
@@ -444,7 +446,12 @@ export class AdminService {
     return 'active';
   }
 
-  async restoreUser(id: bigint) {
+  /**
+   * Brings a deleted account back with everything it had. A self-deleted account gets its saved login email;
+   * older ones have none saved, so the superadmin types it (whoever owns that email gets the account).
+   */
+  async restoreUser(actor: AuthUser, id: bigint, typedEmail?: string) {
+    const fail = (code: string, message: string) => new BadRequestException({ success: false, error: { code, message } });
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) {
       throw new NotFoundException({
@@ -452,18 +459,37 @@ export class AdminService {
         error: { code: 'NOT_FOUND', message: 'User not found' },
       });
     }
+    const login: { email?: string; phone?: string | null } = {};
     if (user.email?.endsWith('@deleted.local')) {
-      throw new BadRequestException({
-        success: false,
-        error: {
-          code: 'SELF_DELETED',
-          message: 'This account was deleted by the user and cannot be restored',
-        },
-      });
+      const typed = typedEmail?.trim().toLowerCase();
+      if (typed) {
+        if (tierOf(actor.role, actor.staffBadgeType) !== 'superadmin') {
+          throw new ForbiddenException({
+            success: false,
+            error: { code: 'FORBIDDEN', message: 'Only the superadmin can type the email of a restored account.' },
+          });
+        }
+        if (typed.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) || typed.endsWith('@deleted.local')) {
+          throw fail('INVALID_EMAIL', 'Enter a valid email address.');
+        }
+      }
+      const email = typed || user.deletedEmail;
+      if (!email) {
+        throw fail('EMAIL_NEEDED', 'The user deleted this account and its email is no longer saved. The superadmin must type the email to restore it.');
+      }
+      const taken = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (taken) throw fail('EMAIL_IN_USE', `This email is already used by account #${taken.id}. Restore with another email.`);
+      login.email = email;
+      const phoneTaken =
+        user.deletedPhone && (await this.prisma.user.findUnique({ where: { phone: user.deletedPhone }, select: { id: true } }));
+      if (user.deletedPhone && !phoneTaken) login.phone = user.deletedPhone;
     }
     const u = await this.prisma.user.update({
       where: { id },
       data: {
+        ...login,
+        deletedEmail: null,
+        deletedPhone: null,
         accountStatus: 'active',
         isSuspended: false,
         suspendedReason: null,

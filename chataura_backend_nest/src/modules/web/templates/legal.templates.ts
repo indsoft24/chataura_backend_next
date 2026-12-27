@@ -450,7 +450,7 @@ export function renderPrivacyPolicy(): string {
 
 export function renderDeleteAccount(): string {
   const content = `
-    <p>You can delete your <strong>Chat Aura</strong> account (Package: <code>com.chataura.app</code>, Developer: <strong>Chat Aura</strong>) and all associated personal data at any time. Account deletion is fully automated, irreversible, and executed directly within the app.</p>
+    <p>You can delete your <strong>Chat Aura</strong> account (Package: <code>com.chataura.app</code>, Developer: <strong>Chat Aura</strong>) and all associated personal data at any time. Account deletion is fully automated and executed directly within the app.</p>
 
     <h2>How to Delete Your Account In-App</h2>
     <ol style="padding-left: 1.4rem; line-height: 1.8;">
@@ -462,7 +462,11 @@ export function renderDeleteAccount(): string {
     </ol>
 
     <div class="success-box">
-        <strong>Instant Automation:</strong> Account deletion does not require waiting for email support. Your profile, credentials, and associated data are purged immediately upon confirmation in the app.
+        <strong>Instant Automation:</strong> Account deletion does not require waiting for email support. Your account is closed and signed out immediately upon confirmation in the app.
+    </div>
+
+    <div class="highlight-box">
+        <strong>Changed your mind?</strong> For 30 days after deletion we keep your login email and phone number only so that support can restore the account if you ask: write to <a href="mailto:chataura05@gmail.com">chataura05@gmail.com</a> from the same email. After 30 days they are erased.
     </div>
 
     <h2>What Data Gets Permanently Deleted</h2>

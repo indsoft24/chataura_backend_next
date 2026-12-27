@@ -278,8 +278,8 @@ export class AdminController {
 
   @MinTier('manager')
   @Post('users/:id/restore')
-  restore(@Param('id') id: string) {
-    return this.admin.restoreUser(BigInt(id));
+  restore(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() body?: { email?: unknown }) {
+    return this.admin.restoreUser(actor, BigInt(id), typeof body?.email === 'string' ? body.email : undefined);
   }
 
   @Post('users/:id/suspend')

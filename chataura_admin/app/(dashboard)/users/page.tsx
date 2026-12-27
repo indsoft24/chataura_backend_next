@@ -24,6 +24,7 @@ type UserRow = {
   account_status?: string;
   status?: UserStatus;
   suspended_reason?: string | null;
+  restore_needs_email?: boolean;
   coins?: number;
   coin_balance?: number;
   gems?: number;
@@ -424,12 +425,22 @@ export default function UsersPage() {
   }
 
   function askRestore(u: UserRow) {
+    if (u.restore_needs_email && myTier !== 'superadmin') {
+      setMenu(null);
+      toast('error', 'The email of this account is no longer saved. Only the superadmin can restore it.');
+      return;
+    }
     openConfirm({
       title: 'Restore account',
-      message: `${displayName(u)} (#${u.id}) will be reactivated and can log in again.`,
+      message: u.restore_needs_email
+        ? `${displayName(u)} (#${u.id}) comes back with its coins, level and items. Its old email is no longer saved: type the email this user will log in with. Whoever owns that email gets this account, so check it is really theirs.`
+        : `${displayName(u)} (#${u.id}) will be reactivated with its coins, level and items, and can log in again with the same email.`,
       confirmLabel: 'Restore',
       tone: 'success',
-      onConfirm: () => runAction(u, 'restore', {}, `${displayName(u)} restored`),
+      reason: u.restore_needs_email
+        ? { label: 'Login email', placeholder: 'name@example.com', required: true, defaultValue: '' }
+        : undefined,
+      onConfirm: (email) => runAction(u, 'restore', u.restore_needs_email ? { email } : {}, `${displayName(u)} restored`),
     });
   }
 
