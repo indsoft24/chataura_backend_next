@@ -54,11 +54,11 @@ export type PartnerCandidate = {
 export type RankedPartner = PartnerCandidate & { rank: number; staySeconds: number };
 
 /**
- * Partners for a level: qualified visitors ranked by
- *   1. coins gifted toward this level (most first)
- *   2. continuous stay (longest first)
- *   3. account id (stable tie-break, so a re-run picks the same people)
- * Non-gifters naturally fill remaining slots by stay time. Returns at most [slots].
+ * Partners for a level, at most [slots], all of them qualified visitors:
+ *   1. the first half of the slots (rounded up): top gifters toward this level
+ *   2. the other half: visitors who gifted nothing, longest stay first
+ *   3. slots still empty: the remaining gifters
+ * Ties go to the longer stay, then the account id, so a re-run picks the same people.
  */
 export function rankPartners(
   candidates: PartnerCandidate[],
@@ -66,14 +66,16 @@ export function rankPartners(
   now: Date,
 ): RankedPartner[] {
   if (slots <= 0) return [];
-  return [...candidates]
-    .sort((a, b) => {
-      if (a.giftedCoins !== b.giftedCoins) return a.giftedCoins > b.giftedCoins ? -1 : 1;
-      const sa = a.stayStartedAt.getTime();
-      const sb = b.stayStartedAt.getTime();
-      if (sa !== sb) return sa - sb;
-      return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
-    })
+  const ranked = [...candidates].sort((a, b) => {
+    if (a.giftedCoins !== b.giftedCoins) return a.giftedCoins > b.giftedCoins ? -1 : 1;
+    const sa = a.stayStartedAt.getTime();
+    const sb = b.stayStartedAt.getTime();
+    if (sa !== sb) return sa - sb;
+    return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
+  });
+  const gifters = ranked.filter((c) => c.giftedCoins > 0n);
+  const half = Math.ceil(slots / 2);
+  return [...gifters.slice(0, half), ...ranked.filter((c) => c.giftedCoins <= 0n), ...gifters.slice(half)]
     .slice(0, slots)
     .map((c, i) => ({
       ...c,

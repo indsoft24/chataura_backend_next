@@ -147,7 +147,7 @@ export default function RoomRewardsPage() {
       <style dangerouslySetInnerHTML={{ __html: RR_STYLES }} />
       <PageHeader
         title="Room Reward Levels"
-        subtitle="Lifetime room gifting milestones (never reset). Each level pays the room owner and the top partners once per room; partners rank by gifting toward the level, then time in the room."
+        subtitle="Weekly room gifting targets (reset every Monday 00:00 India time). Each level pays the room owner and its partners once a week: half of the partner places go to the top gifters, half to visitors who stayed longest without gifting."
       />
       <div className="cp-card rr-nav">
         <Tabs

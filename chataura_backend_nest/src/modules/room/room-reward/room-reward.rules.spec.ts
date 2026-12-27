@@ -57,7 +57,7 @@ describe('partner ranking', () => {
 
   it('ranks by gifting, then longer stay, then id', () => {
     const ranked = rankPartners([c(5n, 100, 20), c(6n, 500, 15), c(7n, 100, 40), c(8n, 0, 90), c(4n, 100, 40)], 4, now);
-    expect(ranked.map((r) => r.userId)).toEqual([6n, 4n, 7n, 5n]);
+    expect(ranked.map((r) => r.userId)).toEqual([6n, 4n, 8n, 7n]); // 8 gifted nothing but stayed: visitor half
     expect(ranked.map((r) => r.rank)).toEqual([1, 2, 3, 4]);
     expect(ranked[0].staySeconds).toBe(15 * 60);
   });
@@ -67,6 +67,13 @@ describe('partner ranking', () => {
     expect(ranked.map((r) => r.userId)).toEqual([3n, 2n]);
     expect(rankPartners([c(1n, 0, 10)], 3, now)).toHaveLength(1);
     expect(rankPartners([c(1n, 0, 10)], 0, now)).toEqual([]);
+  });
+
+  it('keeps half of the slots for visitors who gifted nothing; gifters take them only when empty', () => {
+    const gifters = [c(1n, 900, 10), c(2n, 800, 10), c(3n, 700, 10), c(4n, 600, 10)];
+    const five = rankPartners([...gifters, c(5n, 0, 20), c(6n, 0, 60), c(7n, 0, 40)], 5, now);
+    expect(five.map((r) => r.userId)).toEqual([1n, 2n, 3n, 6n, 7n]);
+    expect(rankPartners(gifters, 4, now).map((r) => r.userId)).toEqual([1n, 2n, 3n, 4n]);
   });
 });
 

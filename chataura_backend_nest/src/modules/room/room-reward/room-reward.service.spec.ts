@@ -109,7 +109,7 @@ function makeWorld(opts: {
 const flush = () => new Promise((r) => setImmediate(r));
 
 describe('RoomRewardService.evaluate', () => {
-  it('pays every reached level in order, owner + top partners by gifting', async () => {
+  it('pays every reached level in order, owner + partners (half gifters, half visitors)', async () => {
     const w0 = makeWorld({ coins: 0n, members: [] });
     const w = makeWorld({
       coins: 250n,
@@ -119,8 +119,8 @@ describe('RoomRewardService.evaluate', () => {
     expect(await w.service.evaluate(ROOM)).toBe(2);
     expect(w.payouts.map((p) => p.level)).toEqual([1, 2]);
     // L1: owner 50 + 1 partner (6 and 7 tie on gifting; 6 stayed longer)
-    // L2: owner 80 + 2 partners (6, 7)
-    expect(w.credits.map((c) => `${c.userId}:${c.amount}`)).toEqual(['1:50', '6:10', '1:80', '6:20', '7:20']);
+    // L2: owner 80 + 2 partners (6 for gifting, 5 for staying without a gift)
+    expect(w.credits.map((c) => `${c.userId}:${c.amount}`)).toEqual(['1:50', '6:10', '1:80', '6:20', '5:20']);
     expect(w.credits.every((c) => c.ref.startsWith(`room_reward_${ROOM}_`))).toBe(true);
     expect(w.resets()).toBe(1);
     await flush();
