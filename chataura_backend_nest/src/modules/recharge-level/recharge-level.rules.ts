@@ -21,6 +21,8 @@ export interface RechargeLevelRow {
   minInr: number;
   frameId: bigint | null;
   entryBarId: bigint | null;
+  /** Coins given once with the level; 0 = none. */
+  coins: number;
 }
 
 export interface RechargeLevelSettings {
@@ -37,7 +39,7 @@ export const toId = (v: unknown): bigint | null => {
   return /^\d{1,18}$/.test(s) && s !== '0' ? BigInt(s) : null;
 };
 
-/** Stored shape: [{ level, min_inr, frame_id, entry_bar_id }]. Bad rows are dropped. */
+/** Stored shape: [{ level, min_inr, frame_id, entry_bar_id, coins }]. Bad rows are dropped. */
 export function parseLevels(raw: unknown): RechargeLevelRow[] {
   if (!Array.isArray(raw)) return [];
   const out: RechargeLevelRow[] = [];
@@ -46,7 +48,14 @@ export function parseLevels(raw: unknown): RechargeLevelRow[] {
     const minInr = Number(r?.min_inr);
     if (!Number.isInteger(level) || level < 1 || level > MAX_RECHARGE_LEVEL) continue;
     if (!Number.isFinite(minInr) || minInr <= 0) continue;
-    out.push({ level, minInr, frameId: toId(r.frame_id), entryBarId: toId(r.entry_bar_id) });
+    const coins = Number(r.coins);
+    out.push({
+      level,
+      minInr,
+      frameId: toId(r.frame_id),
+      entryBarId: toId(r.entry_bar_id),
+      coins: Number.isInteger(coins) && coins > 0 && coins <= 1_000_000_000_000 ? coins : 0,
+    });
   }
   return out.sort((a, b) => a.level - b.level);
 }

@@ -2403,6 +2403,21 @@ model RechargeLevelGrant {
   @@map("recharge_level_grants")
 }
 
+/// XP level reward given to a user (skipped = older level passed over on catch-up, nothing given).
+model LevelRewardGrant {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt   @map("user_id")
+  level      Int
+  coins      BigInt   @default(0)
+  frameId    BigInt?  @map("frame_id")
+  entryBarId BigInt?  @map("entry_bar_id")
+  skipped    Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([userId, level])
+  @@map("level_reward_grants")
+}
+
 /// Festival / decorative app look (home, Me tab, profile sheet, empty room seats). One row per theme; the app gets the
 /// live one from GET /app/theme. Shown only when admin_settings.extra_settings.themes_enabled is true.
 model AppTheme {

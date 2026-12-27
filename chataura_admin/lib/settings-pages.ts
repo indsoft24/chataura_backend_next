@@ -158,6 +158,7 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
     { key: 'gold_mine_enabled', name: 'Gold Mine', what: 'Daily free draws for prizes.', page: '/gold-mine' },
     { key: 'recharge_reward_enabled', name: 'Recharge rewards', what: 'Gifts for users when they recharge.', page: '/recharge-rewards' },
     { key: 'app_popups_enabled', name: 'In-app popups', what: 'Recharge offers / pictures shown when the app opens.', page: '/popups' },
+    { key: 'level_reward_enabled', name: 'Level rewards', what: 'Coins, frame and entry bar for passing an XP level.', page: '/level-rewards' },
     { key: 'recharge_level_enabled', name: 'Recharge levels', what: 'Levels 1-10 by total money recharged.', page: '/recharge-levels' },
     { key: 'cash_card_enabled', name: 'Referral cash card', what: 'Inviters earn money from their friends\' recharges.', page: '/cash-card' },
   ] },

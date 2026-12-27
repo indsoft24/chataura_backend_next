@@ -4,16 +4,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { Field, PageHeader, Switch, useConfirm } from '@/components/admin-ui';
+import { ItemPicker, PickItem } from '@/app/components/ItemPicker';
 
 /**
  * Recharge Levels — money a user recharges (Razorpay + coin seller) adds up from the day this was
  * first switched on. Passing a level's amount gives its rewards for good: a frame and / or an entry bar.
  */
 
-type Level = { level: number; min_inr: number | null; frame_id: number | null; entry_bar_id: number | null; users: number };
+type Level = { level: number; min_inr: number | null; coins: number; frame_id: number | null; entry_bar_id: number | null; users: number };
 type Config = { enabled: boolean; start_at: string | null; seller_coins_per_inr: number; levels: Level[] };
-type Row = { level: number; min_inr: string; frame_id: string; entry_bar_id: string; users: number };
-type Opt = { id: number; name: string; is_active: boolean; category?: string | null; svip_level?: number };
+type Row = { level: number; min_inr: string; coins: string; frame_id: string; entry_bar_id: string; users: number };
+type Opt = PickItem & { is_active: boolean; svip_level?: number };
 
 /** Frames from their own system can't be given (the backend refuses them too). Private frames can. */
 const NOT_GIVABLE_FRAMES = new Set(['rocket', 'rank', 'special', 'svip', 'role', 'relationship']);
@@ -43,6 +44,7 @@ export default function RechargeLevelsPage() {
       c.levels.map((l) => ({
         level: l.level,
         min_inr: l.min_inr == null ? '' : String(l.min_inr),
+        coins: String(l.coins ?? 0),
         frame_id: l.frame_id == null ? '' : String(l.frame_id),
         entry_bar_id: l.entry_bar_id == null ? '' : String(l.entry_bar_id),
         users: l.users,
@@ -71,7 +73,7 @@ export default function RechargeLevelsPage() {
         body: JSON.stringify({
           enabled,
           seller_coins_per_inr: coins,
-          levels: rows.map((r) => ({ level: r.level, min_inr: r.min_inr, frame_id: r.frame_id || null, entry_bar_id: r.entry_bar_id || null })),
+          levels: rows.map((r) => ({ level: r.level, min_inr: r.min_inr, coins: r.coins || 0, frame_id: r.frame_id || null, entry_bar_id: r.entry_bar_id || null })),
         }),
       });
       apply(res.data);
@@ -96,8 +98,8 @@ export default function RechargeLevelsPage() {
     void doSave();
   }
 
-  const setRow = (i: number, k: 'min_inr' | 'frame_id' | 'entry_bar_id') => (e: { target: { value: string } }) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: k === 'min_inr' ? e.target.value.replace(/[^\d.]/g, '') : e.target.value } : r)));
+  const setRow = (i: number, k: 'min_inr' | 'coins' | 'frame_id' | 'entry_bar_id') => (e: { target: { value: string } }) =>
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: k === 'min_inr' ? e.target.value.replace(/[^\d.]/g, '') : k === 'coins' ? e.target.value.replace(/\D/g, '') : e.target.value } : r)));
 
   return (
     <main className="cp-page">
@@ -141,6 +143,7 @@ export default function RechargeLevelsPage() {
               <tr>
                 <th className="cp-th">Level</th>
                 <th className="cp-th">Total recharge (Rs)</th>
+                <th className="cp-th">Coins (once)</th>
                 <th className="cp-th">Frame (forever)</th>
                 <th className="cp-th">Entry video (forever)</th>
                 <th className="cp-th cp-num">Users reached</th>
@@ -153,21 +156,14 @@ export default function RechargeLevelsPage() {
                   <td className="cp-td" data-label="Total recharge (Rs)">
                     <input inputMode="numeric" value={r.min_inr} placeholder="Not used" aria-label={`Level ${r.level} amount`} onChange={setRow(i, 'min_inr')} style={{ width: 130 }} />
                   </td>
+                  <td className="cp-td" data-label="Coins">
+                    <input inputMode="numeric" value={r.coins} aria-label={`Level ${r.level} coins`} onChange={setRow(i, 'coins')} style={{ width: 130 }} />
+                  </td>
                   <td className="cp-td" data-label="Frame">
-                    <select value={r.frame_id} aria-label={`Level ${r.level} frame`} onChange={setRow(i, 'frame_id')}>
-                      <option value="">None</option>
-                      {frames.map((f) => (
-                        <option key={f.id} value={f.id}>{f.name}{f.category === 'private' ? ' (private)' : ''}</option>
-                      ))}
-                    </select>
+                    <ItemPicker title={`Recharge level ${r.level} frame`} items={frames} value={r.frame_id} onChange={(v) => setRow(i, 'frame_id')({ target: { value: v } })} />
                   </td>
                   <td className="cp-td" data-label="Entry video">
-                    <select value={r.entry_bar_id} aria-label={`Level ${r.level} entry bar`} onChange={setRow(i, 'entry_bar_id')}>
-                      <option value="">None</option>
-                      {bars.map((b) => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
-                      ))}
-                    </select>
+                    <ItemPicker title={`Recharge level ${r.level} entry bar`} items={bars} value={r.entry_bar_id} onChange={(v) => setRow(i, 'entry_bar_id')({ target: { value: v } })} />
                   </td>
                   <td className="cp-td cp-num" data-label="Users reached">{r.users}</td>
                 </tr>

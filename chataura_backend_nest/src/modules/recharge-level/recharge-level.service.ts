@@ -6,7 +6,7 @@ import { FcmService } from '../../common/fcm/fcm.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { catalogClientFields } from '../../common/utils/catalog-media';
 import { ENTRY_BAR_FOREVER } from '../gamification/entry-bar.rules';
-import { REWARD_ONLY_FRAME_CATEGORIES } from '../wallet/ledger.service';
+import { LedgerService, REWARD_ONLY_FRAME_CATEGORIES } from '../wallet/ledger.service';
 import {
   MAX_RECHARGE_LEVEL,
   RECHARGE_LEVEL_KEYS,
@@ -35,6 +35,7 @@ export class RechargeLevelService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly fcm: FcmService,
+    private readonly ledger: LedgerService,
   ) {}
 
   private async settings() {
@@ -117,6 +118,13 @@ export class RechargeLevelService {
             },
           });
           const items: string[] = [];
+          if (l.coins > 0) {
+            await this.ledger.creditCoins(tx, userId, l.coins, 'RECHARGE_LEVEL_REWARD', `Recharge level ${l.level} reward`, `recharge_level_${l.level}`, null, {
+              source: 'recharge_level',
+              level: l.level,
+            });
+            items.push(`${l.coins.toLocaleString('en-US')} coins`);
+          }
           if (l.frameId) {
             const name = await this.giveFrame(tx, userId, l.frameId);
             if (name) items.push(`frame "${name}"`);
@@ -136,7 +144,7 @@ export class RechargeLevelService {
       await this.fcm.sendUserNotification({
         userId,
         title: `Recharge Level ${g.level} reached!`,
-        body: g.items.length ? `You got ${g.items.join(' and ')} — yours forever.` : `You are now Recharge Level ${g.level}.`,
+        body: g.items.length ? `You got ${g.items.join(' and ')}.` : `You are now Recharge Level ${g.level}.`,
         data: { type: 'recharge_level' },
       });
   }
@@ -202,6 +210,7 @@ export class RechargeLevelService {
           level: l.level,
           min_inr: l.minInr,
           reached: have.has(l.level),
+          coins: l.coins,
           frame: f ? { id: Number(f.id), name: f.name, ...catalogClientFields(f.imageUrl, f.animationUrl) } : null,
           entry_bar: b ? { id: Number(b.id), name: b.name, ...catalogClientFields(b.imageUrl, b.animationUrl) } : null,
         };
@@ -226,6 +235,7 @@ export class RechargeLevelService {
           min_inr: l?.minInr ?? null,
           frame_id: l?.frameId ? Number(l.frameId) : null,
           entry_bar_id: l?.entryBarId ? Number(l.entryBarId) : null,
+          coins: l?.coins ?? 0,
           users: counts.find((c) => c.level === i + 1)?._count._all ?? 0,
         };
       }),
@@ -246,6 +256,8 @@ export class RechargeLevelService {
       if (v === null || v === undefined || v === '') continue;
       const n = Number(v);
       if (!Number.isFinite(n) || n <= 0 || n > 100_000_000) bad(`Level ${r?.level}: amount must be 1–100000000`);
+      const c = Number(r?.coins ?? 0);
+      if (!Number.isInteger(c) || c < 0 || c > 1_000_000_000_000) bad(`Level ${r?.level}: coins must be a whole number, 0 or more`);
     }
     const levels = parseLevels(rawLevels);
     const err = levelsError(levels);
@@ -282,6 +294,7 @@ export class RechargeLevelService {
           min_inr: l.minInr,
           frame_id: l.frameId ? Number(l.frameId) : null,
           entry_bar_id: l.entryBarId ? Number(l.entryBarId) : null,
+          coins: l.coins,
         })),
         // Counting starts the first time it goes on and never restarts (switching off and on keeps everyone's total).
         ...(enabled && !rechargeLevelSettings(extra).startAt ? { [k.startAt]: new Date().toISOString() } : {}),

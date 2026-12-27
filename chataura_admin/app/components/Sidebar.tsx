@@ -47,6 +47,7 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
       { name: 'Lucky Spin & XP', href: '/party-bonuses', keywords: 'spin bet xp party bonus' },
       { name: 'Gold Mine', href: '/gold-mine', keywords: 'draw prize plan' },
       { name: 'Recharge Rewards', href: '/recharge-rewards', keywords: 'first recharge bonus frame vehicle' },
+      { name: 'Level Rewards', href: '/level-rewards', keywords: 'xp level reward coins frame entry bar' },
       { name: 'Recharge Levels', href: '/recharge-levels', keywords: 'recharge level badge total' },
       { name: 'In-app Popups', href: '/popups', keywords: 'popup offer promotion sale low balance' },
       { name: 'Cash Card', href: '/cash-card', keywords: 'referral cash seller invite money' },

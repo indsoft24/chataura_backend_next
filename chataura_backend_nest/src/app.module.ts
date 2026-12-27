@@ -43,6 +43,7 @@ import { LuckyBagModule } from './modules/lucky-bag/lucky-bag.module';
 import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
 import { RechargeRewardModule } from './modules/recharge-reward/recharge-reward.module';
 import { PopupModule } from './modules/popup/popup.module';
+import { LevelRewardModule } from './modules/level-reward/level-reward.module';
 import { RechargeLevelModule } from './modules/recharge-level/recharge-level.module';
 
 @Module({
@@ -97,6 +98,7 @@ import { RechargeLevelModule } from './modules/recharge-level/recharge-level.mod
     RechargeRewardModule,
     PopupModule,
     RechargeLevelModule,
+    LevelRewardModule,
   ],
   controllers: [HealthController],
   providers: [
