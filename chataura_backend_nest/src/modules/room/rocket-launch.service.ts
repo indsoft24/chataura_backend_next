@@ -10,6 +10,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { LedgerService } from '../wallet/ledger.service';
 import { svipBoostedXp } from '../svip/svip-gates';
 import { RoomEvents } from './room.events';
+import { RoomBannerService } from '../../common/fcm/room-banner.service';
+import { crossedNearLaunch } from '../../common/fcm/room-banner.rules';
 import {
   activeLadder,
   ALL_TIME_CYCLE,
@@ -97,6 +99,7 @@ export class RocketLaunchService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly events: RoomEvents,
+    private readonly banner: RoomBannerService,
   ) {}
 
   async state(actorId: bigint, roomKey: string) {
@@ -959,6 +962,7 @@ export class RocketLaunchService {
 
     let launchPayload: Record<string, unknown> | null = null;
     let launched = false;
+    let nearLaunch: { coins: number; level: number } | null = null;
     let eventSnapshot: Record<string, unknown> | null = null;
 
     try {
@@ -1024,6 +1028,10 @@ export class RocketLaunchService {
           snap,
         );
 
+        nearLaunch = crossedNearLaunch(event.accumulatedCoins, nextAccum, snap.threshold, NEAR_LAUNCH_RATIO)
+          ? { coins: nextAccum, level: snap.legacy_jet ? 0 : snap.level }
+          : null;
+
         if (split.launches) {
           // Claim launch exactly once
           const claim = await tx.rocketEvent.updateMany({
@@ -1086,6 +1094,7 @@ export class RocketLaunchService {
     if (launched && launchPayload) {
       this.events.emitRocketLaunch(args.room.id, launchPayload);
     }
+    if (nearLaunch) void this.banner.announce(args.room.id, { kind: 'rocket', ...(nearLaunch as { coins: number; level: number }) });
 
     return {
       contribution: { coins: args.coins, source: args.source, tx_id: args.txId },

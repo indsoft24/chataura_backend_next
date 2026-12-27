@@ -110,6 +110,11 @@ export const ROOM_SETTINGS_PAGE: SettingsPage = {
       { kind: 'toggle', key: 'greedy_enabled', defaultOn: true, label: 'Greedy (classic)', hint: 'The normal Greedy game. When off, new bets are refused. Works at once.' },
       { kind: 'toggle', key: 'greedy_christmas_enabled', label: 'Greedy Christmas', hint: 'A separate Christmas Greedy game with its own rounds, bets and results. Same odds and payouts as classic. Needs the new app version.' },
     ] },
+    { title: 'Room banners', hint: 'A banner at the top of the app for everyone: a Lucky Bag was put, a rocket is about to launch, or a big gift was sent. "Go" opens that room. Password rooms are never shown.', cols: 3, items: [
+      { kind: 'toggle', key: 'room_banner_enabled', label: 'Show room banners', hint: 'Needs the new app version.' },
+      coins('room_banner_bag_min_coins', 'Lucky Bag banner from', 'Smaller bags show only inside their own room.'),
+      coins('room_banner_gift_min_coins', 'Big gift banner from', 'Total value of one gift send.'),
+    ] },
     { title: 'Idle members', items: [
       { kind: 'num', key: 'room_member_timeout_seconds', label: 'Remove a silent member after', unit: 'sec', min: 45, max: 600, hint: 'If the app stops answering for this long, the member leaves and the seat is freed. 45–600, normal 90.' },
     ] },
@@ -165,12 +170,13 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
     { key: 'greedy_enabled', name: 'Greedy (classic)', what: 'The normal Greedy game.', page: '/room-settings', direct: true, defaultOn: true },
     { key: 'greedy_christmas_enabled', name: 'Greedy Christmas', what: 'Separate Christmas Greedy game (own rounds and bets).', page: '/room-settings', direct: true },
     { key: 'musical_chair_enabled', name: 'Musical Chair', what: 'Seat game for people on the mic.', page: '/musical-chair' },
-    { key: 'lucky_bag_enabled', name: 'Lucky Bag', what: 'Host puts coins in a bag; people in the room tap for a share.', page: '/lucky-bag' },
+    { key: 'lucky_bag_enabled', name: 'Lucky Bag', what: 'Anyone in a room puts coins in a bag; people in the room tap for a share.', page: '/lucky-bag' },
   ] },
   { title: 'App look', items: [
     { key: 'themes_enabled', name: 'App themes', what: 'Festival look (Home, Me, profile sheet, seats) from the App Themes page.', page: '/app-themes' },
   ] },
   { title: 'Rooms', items: [
+    { key: 'room_banner_enabled', name: 'Room banners', what: 'Everyone sees a banner when a room has a Lucky Bag, a rocket about to launch or a big gift.', page: '/room-settings', direct: true },
     { key: 'room_video_enabled', name: 'Camera video in rooms', what: 'When off, nobody can turn on a camera in any room.', page: '/room-settings', direct: true, defaultOn: true },
   ] },
   { title: 'Money', items: [

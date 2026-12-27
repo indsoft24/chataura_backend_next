@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { FcmService } from './fcm.service';
+import { appLiveDocRoom } from './room-banner.rules';
 
 /** Room chat document written by the server (`origin: 'server'`, which clients cannot write). */
 export type ServerRoomEvent = { text: string };
@@ -105,6 +106,27 @@ export class RealtimeService {
       return true;
     } catch (e) {
       this.logger.warn(`setRoomLiveState(${roomId}) failed: ${String(e)}`);
+      return false;
+    }
+  }
+
+  /**
+   * The latest app-wide room banner, in one document every open app listens to. It sits under
+   * `rooms/{x}/live/`, which the published rules already make read-only for clients.
+   */
+  async setAppBanner(banner: Record<string, unknown>): Promise<boolean> {
+    const db = this.db();
+    if (!db) return false;
+    try {
+      await db
+        .collection('rooms')
+        .doc(appLiveDocRoom(process.env.PUBLIC_BASE_URL))
+        .collection('live')
+        .doc('activity')
+        .set({ ...banner, updated_at: FieldValue.serverTimestamp() });
+      return true;
+    } catch (e) {
+      this.logger.warn(`setAppBanner failed: ${String(e)}`);
       return false;
     }
   }

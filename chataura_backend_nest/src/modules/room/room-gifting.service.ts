@@ -23,6 +23,7 @@ import { CpAffectionGiftsService } from './cp-affection-gifts.service';
 import { GiftBroadcastService, resolveGiftVisualTier } from './gift-broadcast.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { RealtimeService } from '../../common/fcm/realtime.service';
+import { RoomBannerService } from '../../common/fcm/room-banner.service';
 import { buildServerGiftCommand } from './server-gift-event';
 import { BattleService } from '../battle/battle.service';
 import { RoomRewardService } from './room-reward/room-reward.service';
@@ -45,6 +46,7 @@ export class RoomGiftingService {
     private readonly realtime: RealtimeService,
     private readonly rewards: RoomRewardService,
     private readonly battle: BattleService,
+    private readonly banner: RoomBannerService,
   ) {}
 
   /**
@@ -61,6 +63,15 @@ export class RoomGiftingService {
     quantity: number,
   ): Promise<boolean> {
     if (receiverIds.length === 0) return true;
+    const image = catalogClientFields(gift.imageUrl, gift.animationUrl).image_url as string | null;
+    void this.banner.announce(roomId, {
+      kind: 'big_gift',
+      coins: gift.coinCost * quantity * receiverIds.length,
+      userId: senderId,
+      giftName: gift.name,
+      quantity: quantity * receiverIds.length,
+      imageUrl: image,
+    });
     const users = await this.prisma.user.findMany({
       where: { id: { in: [senderId, ...receiverIds] } },
       select: { id: true, displayName: true, name: true },

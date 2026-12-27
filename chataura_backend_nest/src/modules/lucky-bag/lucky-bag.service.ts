@@ -3,10 +3,10 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { RealtimeService } from '../../common/fcm/realtime.service';
+import { RoomBannerService } from '../../common/fcm/room-banner.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { cachedAdminSettings, clearAdminSettingsCache } from '../../common/cache/admin-settings-cache';
 import { LedgerService } from '../wallet/ledger.service';
-import { canRunMusicalChair } from '../musical-chair/musical-chair.rules';
 import {
   LUCKY_BAG_ENABLED_KEY,
   LUCKY_BAG_GIFT_WINDOW_MS,
@@ -29,8 +29,7 @@ function fail(code: string, message: string): never {
 }
 
 /**
- * Room Lucky Bag. The host / co-host / a room admin pays coins into a bag for N people and a time
- * limit; people in the room tap it once each for a random share (more if they gifted in the room).
+ * Room Lucky Bag. Anyone in the room pays coins into a bag for N people and a time limit; people in the room tap it once each for a random share (more if they gifted in the room).
  * 20–25% always goes back to the creator, plus whatever is unclaimed when the time runs out.
  */
 @Injectable()
@@ -41,6 +40,7 @@ export class LuckyBagService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly realtime: RealtimeService,
+    private readonly banner: RoomBannerService,
   ) {}
 
   async enabled(cached = false): Promise<boolean> {
@@ -89,7 +89,7 @@ export class LuckyBagService {
     const total = BigInt(input.coins);
     const { bag, expired, wallet } = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, roomId);
-      await this.assertCreator(tx, roomId, userId);
+      await this.assertInRoom(tx, roomId, userId);
       const open = await tx.luckyBag.findFirst({ where: { roomId, endedAt: null } });
       let expired: Bag | null = null;
       if (open) {
@@ -122,6 +122,12 @@ export class LuckyBagService {
       return { bag, expired, wallet };
     });
     if (expired) await this.announce(expired);
+    void this.banner.announce(roomId, {
+      kind: 'lucky_bag',
+      coins: input.coins,
+      userId,
+      expiresAtMs: bag.expiresAt.getTime(),
+    });
     return { ...(await this.announce(bag)), wallet_balance: Number(wallet) };
   }
 
@@ -282,26 +288,10 @@ export class LuckyBagService {
     return ev;
   }
 
-  private async assertCreator(tx: Tx, roomId: string, userId: bigint) {
-    const [room, admins, member] = await Promise.all([
-      tx.room.findUnique({ where: { id: roomId }, select: { hostId: true, ownerId: true, coHostId: true } }),
-      tx.roomStaffAdmin.findMany({ where: { roomId }, select: { userId: true } }),
-      tx.roomMember.findFirst({ where: { roomId, userId, isActive: true }, select: { id: true } }),
-    ]);
-    const ok =
-      !!room &&
-      !!member &&
-      canRunMusicalChair(userId, {
-        hostId: room.hostId ?? room.ownerId,
-        coHostId: room.coHostId,
-        staffAdminIds: admins.map((a) => a.userId),
-      });
-    if (!ok) {
-      throw new ForbiddenException({
-        success: false,
-        error: { code: 'NOT_ALLOWED', message: 'Only the host, co-host or room admins can put a Lucky Bag' },
-      });
-    }
+  /** Anyone who is in the room may put a bag. */
+  private async assertInRoom(tx: Tx, roomId: string, userId: bigint) {
+    const member = await tx.roomMember.findFirst({ where: { roomId, userId, isActive: true }, select: { id: true } });
+    if (!member) fail('NOT_IN_ROOM', 'Join the room to put a Lucky Bag');
   }
 
   private async roomId(ref: string): Promise<string> {

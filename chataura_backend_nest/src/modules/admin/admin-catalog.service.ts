@@ -1,3 +1,6 @@
+import { popupSettings } from '../popup/popup.rules';
+import { LUCKY_BAG_ENABLED_KEY } from '../lucky-bag/lucky-bag.rules';
+import { roomBannerSettings } from '../../common/fcm/room-banner.rules';
 import { HOST_PAY_AMOUNT_MAX, HOST_PAY_KEYS, hostPaySettingsForApi } from '../room/host-pay.rules';
 import {
   ROOM_MEMBER_TIMEOUT_KEY,
@@ -1124,6 +1127,9 @@ export class AdminCatalogService {
         greedy_enabled: extra.greedy_enabled !== false,
         greedy_christmas_enabled: extra.greedy_christmas_enabled === true,
         themes_enabled: extra.themes_enabled === true,
+        room_banner_enabled: roomBannerSettings(extra).enabled,
+        room_banner_bag_min_coins: roomBannerSettings(extra).bagMinCoins,
+        room_banner_gift_min_coins: roomBannerSettings(extra).giftMinCoins,
         // Read-only here: these switches are changed on each feature's own page (they set dates / need prices first).
         svip_enabled: readSvipSettings(extra).enabled,
         svip_promo_enabled: readSvipSettings(extra).promoEnabled,
@@ -1135,6 +1141,8 @@ export class AdminCatalogService {
         recharge_reward_enabled: rechargeRewardSettings(extra).enabled,
         recharge_level_enabled: rechargeLevelSettings(extra).enabled,
         cash_card_enabled: cashCardSettings(extra).enabled,
+        app_popups_enabled: popupSettings(extra).enabled,
+        lucky_bag_enabled: on(extra[LUCKY_BAG_ENABLED_KEY]),
         [ROOM_MEMBER_TIMEOUT_KEY]: readMemberTimeoutSeconds(extra),
         ...hostPaySettingsForApi(extra),
         ...roomRewardSettingsForApi(readRoomRewardSettings(extra)),

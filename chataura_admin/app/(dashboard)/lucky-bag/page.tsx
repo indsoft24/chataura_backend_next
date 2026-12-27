@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { PageHeader, Switch } from '@/components/admin-ui';
 
-/** Lucky Bag — host / co-host / room admins put coins in a bag; people in the room tap for a share. */
+/** Lucky Bag — anyone in a room can put coins in a bag; people in the room tap for a share. */
 export default function LuckyBagPage() {
   const { token } = useAdminAuth();
   const [enabled, setEnabled] = useState(false);
@@ -42,7 +42,7 @@ export default function LuckyBagPage() {
 
   return (
     <main className="cp-page">
-      <PageHeader title="Lucky Bag" subtitle="A room gift: the host, co-host or a room admin puts coins in a bag for a number of people and a time limit. People in the room tap it once for a random share (more if they gifted in the room). 20–25% and anything unclaimed goes back to the person who put it." />
+      <PageHeader title="Lucky Bag" subtitle="A room gift: anyone in the room puts coins in a bag for a number of people and a time limit. People in the room tap it once for a random share (more if they gifted in the room). 20–25% and anything unclaimed goes back to the person who put it." />
       {msg && <div className={`cp-alert is-flush ${msg.ok ? 'is-success' : ''}`} style={{ marginBottom: 14 }}>{msg.text}</div>}
       <section className="cp-card">
         <div className="cp-card-head">

@@ -12,7 +12,7 @@ run('lucky bag (real DB)', () => {
   const prisma = new PrismaClient();
   const events: string[] = [];
   const realtime = { publishRoomEvent: async (_r: string, e: { text: string }) => (events.push(e.text), true) };
-  const svc = new LuckyBagService(prisma as never, new LedgerService(prisma as never), realtime as never);
+  const svc = new LuckyBagService(prisma as never, new LedgerService(prisma as never), realtime as never, { announce: async () => undefined } as never);
   const tag = Date.now().toString().slice(-5);
   let n = 0;
   const newUser = async (coins = 0) =>
@@ -43,7 +43,7 @@ run('lucky bag (real DB)', () => {
 
   it('full bag: claims pay 75–80%, rest goes back to the host, nothing is lost', async () => {
     const outsider = await newUser();
-    expect(await code(svc.create(outsider, roomId, { coins: 10_000, slots: 3, minutes: 5 }))).toBe('NOT_ALLOWED');
+    expect(await code(svc.create(outsider, roomId, { coins: 10_000, slots: 3, minutes: 5 }))).toBe('NOT_IN_ROOM');
 
     const bag = await svc.create(host, roomId, { coins: 100_000, slots: 3, minutes: 5 });
     expect(await coins(host)).toBe(100_000n);
@@ -81,9 +81,17 @@ run('lucky bag (real DB)', () => {
     expect((await svc.state(u, roomId)).bag).toBeNull();
   });
 
+  it('a plain member (no role) can put a bag', async () => {
+    const guest = await newUser(10_000);
+    await join(roomId, guest);
+    await svc.create(guest, roomId, { coins: 10_000, slots: 1, minutes: 5 });
+    expect(await coins(guest)).toBe(0n);
+    const paid = BigInt((await svc.claim(host, roomId)).coins);
+    expect(await coins(guest)).toBe(10_000n - paid);
+  });
+
   it('refuses a bag bigger than the wallet', async () => {
     const poor = await newUser(500);
-    await prisma.room.update({ where: { id: roomId }, data: { coHostId: poor } });
     await join(roomId, poor);
     expect(await code(svc.create(poor, roomId, { coins: 1_000, slots: 1, minutes: 5 }))).toBe('INSUFFICIENT_BALANCE');
   });
