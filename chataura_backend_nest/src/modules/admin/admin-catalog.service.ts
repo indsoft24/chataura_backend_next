@@ -1130,6 +1130,8 @@ export class AdminCatalogService {
         room_banner_enabled: roomBannerSettings(extra).enabled,
         room_banner_bag_min_coins: roomBannerSettings(extra).bagMinCoins,
         room_banner_gift_min_coins: roomBannerSettings(extra).giftMinCoins,
+        room_banner_royal_min_coins: roomBannerSettings(extra).royalMinCoins,
+        room_banner_win_min_coins: roomBannerSettings(extra).winMinCoins,
         // Read-only here: these switches are changed on each feature's own page (they set dates / need prices first).
         svip_enabled: readSvipSettings(extra).enabled,
         svip_promo_enabled: readSvipSettings(extra).promoEnabled,

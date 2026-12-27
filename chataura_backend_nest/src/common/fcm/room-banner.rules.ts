@@ -3,6 +3,8 @@ export const ROOM_BANNER_KEYS = {
   enabled: 'room_banner_enabled',
   bagMinCoins: 'room_banner_bag_min_coins',
   giftMinCoins: 'room_banner_gift_min_coins',
+  royalMinCoins: 'room_banner_royal_min_coins',
+  winMinCoins: 'room_banner_win_min_coins',
 } as const;
 
 /** One room may not send the same kind of banner again for this long. */
@@ -10,7 +12,7 @@ export const ROOM_BANNER_COOLDOWN_MS = 2 * 60_000;
 /** Bags carry their own end time; other banners are stale after this. */
 export const ROOM_BANNER_TTL_MS = 60_000;
 
-export type RoomBannerKind = 'lucky_bag' | 'rocket' | 'big_gift';
+export type RoomBannerKind = 'lucky_bag' | 'rocket' | 'big_gift' | 'royal_gift' | 'game_win';
 
 export function roomBannerSettings(extra: unknown) {
   const e = (extra && typeof extra === 'object' ? extra : {}) as Record<string, unknown>;
@@ -22,13 +24,16 @@ export function roomBannerSettings(extra: unknown) {
     enabled: e[ROOM_BANNER_KEYS.enabled] === true,
     bagMinCoins: coins(ROOM_BANNER_KEYS.bagMinCoins, 10_000),
     giftMinCoins: coins(ROOM_BANNER_KEYS.giftMinCoins, 1_000_000),
+    royalMinCoins: coins(ROOM_BANNER_KEYS.royalMinCoins, 5_000_000),
+    winMinCoins: coins(ROOM_BANNER_KEYS.winMinCoins, 5_000_000),
   };
 }
 
 export function bannerAllowed(s: ReturnType<typeof roomBannerSettings>, kind: RoomBannerKind, coins: number): boolean {
   if (!s.enabled) return false;
   if (kind === 'lucky_bag') return coins >= s.bagMinCoins;
-  if (kind === 'big_gift') return coins >= s.giftMinCoins;
+  if (kind === 'big_gift' || kind === 'royal_gift') return coins >= s.giftMinCoins;
+  if (kind === 'game_win') return coins >= s.winMinCoins;
   return true;
 }
 

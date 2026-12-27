@@ -10,6 +10,7 @@ export type RoomBannerInput = {
   coins: number;
   /** Who put the bag / sent the gift. */
   userId?: bigint;
+  /** Gift name, or the game's name for a win. */
   giftName?: string;
   quantity?: number;
   imageUrl?: string | null;
@@ -33,8 +34,9 @@ export class RoomBannerService {
     try {
       const settings = roomBannerSettings((await cachedAdminSettings(this.prisma))?.extraSettings);
       if (!bannerAllowed(settings, b.kind, b.coins)) return;
+      const kind = b.kind === 'big_gift' && b.coins >= settings.royalMinCoins ? 'royal_gift' : b.kind;
       const now = Date.now();
-      const key = `${b.kind}:${roomId}`;
+      const key = `${kind}:${roomId}`;
       if (now - (this.lastAt.get(key) ?? 0) < ROOM_BANNER_COOLDOWN_MS) return;
       for (const [k, at] of this.lastAt) if (now - at >= ROOM_BANNER_COOLDOWN_MS) this.lastAt.delete(k);
       this.lastAt.set(key, now);
@@ -42,19 +44,21 @@ export class RoomBannerService {
       const [room, user] = await Promise.all([
         this.prisma.room.findUnique({
           where: { id: roomId },
-          select: { title: true, isPrivate: true, isLive: true, endedAt: true },
+          select: { title: true, isPrivate: true, isLive: true, endedAt: true, coverImageUrl: true },
         }),
         b.userId
-          ? this.prisma.user.findUnique({ where: { id: b.userId }, select: { displayName: true, name: true } })
+          ? this.prisma.user.findUnique({ where: { id: b.userId }, select: { displayName: true, name: true, avatarUrl: true, country: true } })
           : null,
       ]);
       if (!room || room.isPrivate || !room.isLive || room.endedAt) return;
       await this.realtime.setAppBanner({
         id: randomUUID(),
-        kind: b.kind,
+        kind,
         room_id: roomId,
         room_title: room.title,
         user_name: user?.displayName || user?.name || '',
+        user_avatar: user ? (user.avatarUrl ?? '') : (room.coverImageUrl ?? ''),
+        user_country: user?.country ?? '',
         coins: b.coins,
         gift_name: b.giftName ?? '',
         quantity: b.quantity ?? 1,

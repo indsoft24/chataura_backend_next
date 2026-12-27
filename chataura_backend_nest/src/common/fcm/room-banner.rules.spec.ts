@@ -9,6 +9,8 @@ describe('room banner rules', () => {
     expect(bannerAllowed(s, 'lucky_bag', 10_000)).toBe(true);
     expect(bannerAllowed(s, 'big_gift', 499)).toBe(false);
     expect(bannerAllowed(s, 'big_gift', 500)).toBe(true);
+    expect(bannerAllowed(s, 'game_win', 4_999_999)).toBe(false);
+    expect(bannerAllowed(s, 'game_win', 5_000_000)).toBe(true);
   });
 
   it('fires once when the rocket passes the near-launch line', () => {
