@@ -1745,8 +1745,11 @@ export class RoomService implements OnModuleInit, OnModuleDestroy {
     const snap = await this.seatsSnapshot(room.id, userId, room.maxSeats);
     this.events.emitSeatUpdated(room.id, snap);
     this.stateChanged(room.id);
+    // Already gone (they joined another room): no voice token, app versions up to 1.8.5 would use this
+    // late reply for the new room and play the old room's voice there.
+    if (!member?.isActive) return snap;
     const agoraUid = this.agoraUid(userId);
-    const isPublisher = ['host', 'co_host'].includes(member?.role ?? '');
+    const isPublisher = ['host', 'co_host'].includes(member.role);
     const token = this.agora.buildToken(room.agoraChannelName, agoraUid, isPublisher);
     return { ...snap, ...token, rtc_role: isPublisher ? 'publisher' : 'audience' };
   }
