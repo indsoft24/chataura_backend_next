@@ -84,15 +84,10 @@ export function rankPartners(
     }));
 }
 
-/** Gifts that count toward room levels: not CP/BCP, not sent by the room owner. */
-export function giftCountsForRoomReward(
-  category: string | null | undefined,
-  senderId: bigint,
-  ownerId: bigint,
-): boolean {
+/** Gifts that count toward room levels: everything except CP/BCP (the owner's own gifts count too). */
+export function giftCountsForRoomReward(category: string | null | undefined): boolean {
   const c = (category ?? '').toLowerCase();
-  if (c === 'cp' || c === 'bcp') return false;
-  return senderId !== ownerId;
+  return c !== 'cp' && c !== 'bcp';
 }
 
 /** The reward week runs Monday 00:00 to the next Monday 00:00, India time (UTC+5:30, no daylight saving). */

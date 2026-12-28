@@ -155,7 +155,7 @@ export class RoomRewardService {
   ): Promise<boolean> {
     const { settings } = await this.config();
     if (!settings.enabled || p.coins <= 0n) return false;
-    if (!giftCountsForRoomReward(p.category, p.senderId, p.ownerId)) return false;
+    if (!giftCountsForRoomReward(p.category)) return false;
     const now = new Date();
     const period = rewardPeriodKey(now);
     // A row from an older week starts over from this gift (the reset job may not have run yet).

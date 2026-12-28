@@ -78,11 +78,10 @@ describe('partner ranking', () => {
 });
 
 describe('counted gifts', () => {
-  it('excludes CP/BCP and the owner\'s own gifts', () => {
-    expect(giftCountsForRoomReward('standard', 2n, 1n)).toBe(true);
-    expect(giftCountsForRoomReward('cp', 2n, 1n)).toBe(false);
-    expect(giftCountsForRoomReward('BCP', 2n, 1n)).toBe(false);
-    expect(giftCountsForRoomReward('standard', 1n, 1n)).toBe(false);
+  it('excludes CP/BCP only (the owner\'s gifts count)', () => {
+    expect(giftCountsForRoomReward('standard')).toBe(true);
+    expect(giftCountsForRoomReward('cp')).toBe(false);
+    expect(giftCountsForRoomReward('BCP')).toBe(false);
   });
 });
 

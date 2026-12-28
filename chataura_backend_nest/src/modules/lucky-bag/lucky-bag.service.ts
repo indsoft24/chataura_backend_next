@@ -10,6 +10,7 @@ import { LedgerService } from '../wallet/ledger.service';
 import {
   LUCKY_BAG_ENABLED_KEY,
   LUCKY_BAG_GIFT_WINDOW_MS,
+  LUCKY_BAG_SOON_MS,
   LuckyBagEvent,
   bagState,
   claimAmount,
@@ -35,6 +36,8 @@ function fail(code: string, message: string): never {
 @Injectable()
 export class LuckyBagService {
   private readonly logger = new Logger(LuckyBagService.name);
+  // shortcut: in-process timers (lost on an API restart, so that bag just gets no 10-second banner); move to a queue if the API runs on several instances.
+  private readonly soonTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -128,7 +131,25 @@ export class LuckyBagService {
       userId,
       expiresAtMs: bag.expiresAt.getTime(),
     });
+    this.scheduleSoon(bag);
     return { ...(await this.announce(bag)), wallet_balance: Number(wallet) };
+  }
+
+  /** 10 seconds before the end: a second banner "bursting soon, come tap" for people outside the room. */
+  private scheduleSoon(bag: Bag) {
+    const old = this.soonTimers.get(bag.id);
+    if (old) clearTimeout(old);
+    const wait = bag.expiresAt.getTime() - Date.now() - LUCKY_BAG_SOON_MS;
+    if (wait <= 0) return;
+    const t = setTimeout(() => {
+      this.soonTimers.delete(bag.id);
+      void this.prisma.luckyBag.findUnique({ where: { id: bag.id } }).then((cur) => {
+        if (!cur || cur.endedAt || cur.claimCount >= cur.slots || cur.expiresAt.getTime() - Date.now() > LUCKY_BAG_SOON_MS + 2_000) return;
+        void this.banner.announce(cur.roomId, { kind: 'lucky_bag_soon', coins: Number(cur.totalCoins), userId: cur.creatorId, expiresAtMs: cur.expiresAt.getTime() });
+      }).catch(() => undefined);
+    }, wait);
+    t.unref();
+    this.soonTimers.set(bag.id, t);
   }
 
   /** The creator adds coins, people and / or time to their open bag. Nothing can be taken out. */
@@ -171,6 +192,7 @@ export class LuckyBagService {
       });
       return { bag: updated, wallet };
     });
+    this.scheduleSoon(bag);
     return { ...(await this.announce(bag)), wallet_balance: wallet == null ? null : Number(wallet) };
   }
 
@@ -261,7 +283,21 @@ export class LuckyBagService {
     return s > 0n ? s : 0n;
   }
 
+  private async winners(bagId: string): Promise<NonNullable<LuckyBagEvent['winners']>> {
+    const claims = await this.prisma.luckyBagClaim.findMany({ where: { bagId }, orderBy: { coins: 'desc' }, take: 200 });
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: claims.map((c) => c.userId) } },
+      select: { id: true, displayName: true, name: true, avatarUrl: true },
+    });
+    const byId = new Map(users.map((u) => [u.id, u]));
+    return claims.map((c) => {
+      const u = byId.get(c.userId);
+      return { id: Number(c.userId), name: u?.displayName || u?.name || '', avatar: u?.avatarUrl ?? null, coins: Number(c.coins) };
+    });
+  }
+
   private async event(bag: Bag, extra: Partial<LuckyBagEvent> = {}): Promise<LuckyBagEvent> {
+    const winners = bag.endedAt && bag.claimCount > 0 ? await this.winners(bag.id) : undefined;
     const u = await this.prisma.user.findUnique({
       where: { id: bag.creatorId },
       select: { displayName: true, name: true, avatarUrl: true },
@@ -277,6 +313,7 @@ export class LuckyBagService {
       claim_count: bag.claimCount,
       expires_at_ms: bag.expiresAt.getTime(),
       now_ms: Date.now(),
+      ...(winners ? { winners } : {}),
       ...extra,
     };
   }

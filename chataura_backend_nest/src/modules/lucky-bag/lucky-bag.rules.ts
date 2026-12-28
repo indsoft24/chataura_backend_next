@@ -11,6 +11,8 @@ export const LUCKY_BAG_MAX_MINUTES = 60;
 export const LUCKY_BAG_KEEP_MIN_PCT = 20;
 export const LUCKY_BAG_KEEP_MAX_PCT = 25;
 /** Gifts in the room within this window before a tap raise that person's share. */
+/** How long before the end the "bursting soon" banner goes out. */
+export const LUCKY_BAG_SOON_MS = 10_000;
 export const LUCKY_BAG_GIFT_WINDOW_MS = 24 * 60 * 60_000;
 
 export type BagInput = { coins: number; slots: number; minutes: number };
@@ -64,6 +66,8 @@ export type LuckyBagEvent = {
   claimer_id?: number;
   claimer_name?: string;
   claim_coins?: number;
+  /** Set when the bag ends with takers: everyone who got coins, biggest first (the room's finale list). */
+  winners?: { id: number; name: string; avatar: string | null; coins: number }[];
 };
 
 export function bagState(b: { endedAt: Date | null; claimCount: number; slots: number }): string {

@@ -12,7 +12,7 @@ export const ROOM_BANNER_COOLDOWN_MS = 2 * 60_000;
 /** Bags carry their own end time; other banners are stale after this. */
 export const ROOM_BANNER_TTL_MS = 60_000;
 
-export type RoomBannerKind = 'lucky_bag' | 'rocket' | 'big_gift' | 'royal_gift' | 'game_win';
+export type RoomBannerKind = 'lucky_bag' | 'lucky_bag_soon' | 'rocket' | 'big_gift' | 'royal_gift' | 'game_win';
 
 export function roomBannerSettings(extra: unknown) {
   const e = (extra && typeof extra === 'object' ? extra : {}) as Record<string, unknown>;
@@ -31,7 +31,7 @@ export function roomBannerSettings(extra: unknown) {
 
 export function bannerAllowed(s: ReturnType<typeof roomBannerSettings>, kind: RoomBannerKind, coins: number): boolean {
   if (!s.enabled) return false;
-  if (kind === 'lucky_bag') return coins >= s.bagMinCoins;
+  if (kind === 'lucky_bag' || kind === 'lucky_bag_soon') return coins >= s.bagMinCoins;
   if (kind === 'big_gift' || kind === 'royal_gift') return coins >= s.giftMinCoins;
   if (kind === 'game_win') return coins >= s.winMinCoins;
   return true;
