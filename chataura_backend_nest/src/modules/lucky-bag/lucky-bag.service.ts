@@ -139,6 +139,9 @@ export class LuckyBagService {
   private scheduleSoon(bag: Bag) {
     const old = this.soonTimers.get(bag.id);
     if (old) clearTimeout(old);
+    // End the bag right at its time instead of waiting for the minute cron (up to 60 s of "0"). shortcut: in-process timer, the cron stays as the safety net.
+    const end = setTimeout(() => void this.sweep(), Math.max(0, bag.expiresAt.getTime() - Date.now()) + 300);
+    end.unref();
     const wait = bag.expiresAt.getTime() - Date.now() - LUCKY_BAG_SOON_MS;
     if (wait <= 0) return;
     const t = setTimeout(() => {
