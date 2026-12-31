@@ -9,8 +9,9 @@ import sharp from 'sharp';
  * Switch off with NSFW_CHECK=off. Needs one CPU thread, ~100 ms per picture.
  */
 const SIZE = 320;
-// class ids in the model's output: 2 buttocks, 3 female breast, 4 female genitalia, 6 anus, 14 male genitalia (all "exposed")
-const BLOCKED = new Map<number, number>([[2, 0.5], [3, 0.5], [4, 0.4], [6, 0.4], [14, 0.4]]);
+// Owner's rule: block only an uncovered breast (nipple) or genitals. Shirtless men, cleavage, swimwear, bare back / buttocks pass.
+// class ids in the model's output: 3 female breast exposed, 4 female genitalia exposed, 14 male genitalia exposed
+const BLOCKED = new Map<number, number>([[3, 0.6], [4, 0.5], [14, 0.5]]);
 
 let session: Promise<any> | null = null;
 function load() {
