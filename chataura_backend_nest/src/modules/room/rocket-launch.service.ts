@@ -1113,7 +1113,13 @@ export class RocketLaunchService {
     launcherId?: bigint,
   ): Promise<Record<string, unknown>> {
     const launchId = randomUUID();
-    const pool = Math.floor((accumulated * Number(snap.reward_pool_percentage)) / 100);
+    // Whole payout = top pool + lucky pool (admin %). Fixed rule: 70% to contributors, 30% to the rest of the room.
+    const payoutTotal =
+      Math.floor((accumulated * Number(snap.reward_pool_percentage)) / 100) +
+      Math.floor((accumulated * Number(snap.lucky_pool_percentage ?? 0)) / 100);
+    const TOP_SHARE_PCT = 70;
+    const AUDIENCE_PCT = 95;
+    const pool = Math.floor((payoutTotal * TOP_SHARE_PCT) / 100);
 
     const aggregatesRaw = await tx.rocketContribution.groupBy({
       by: ['userId'],
@@ -1167,14 +1173,15 @@ export class RocketLaunchService {
 
     // Lucky draw: people present in the room now (contributed or not), excluding top winners.
     const topIds = new Set(winners.map((w) => w.userId.toString()));
-    const luckyPercent = Number(snap.lucky_audience_percent ?? 0);
-    const luckyPoolTotal = Math.floor((accumulated * Number(snap.lucky_pool_percentage ?? 0)) / 100);
+    const luckyPercent = AUDIENCE_PCT;
+    let luckyPoolTotal = payoutTotal - pool;
     let audienceCount = 0;
     let luckyWinners: bigint[] = [];
     let luckyShares: number[] = [];
+    const candidates = present.map((m) => m.userId).filter((id) => !topIds.has(id.toString()));
+    if (candidates.length === 0) luckyPoolTotal = 0;
     if (luckyPercent > 0 && luckyPoolTotal > 0) {
       audienceCount = present.length;
-      const candidates = present.map((m) => m.userId).filter((id) => !topIds.has(id.toString()));
       // Sorted so wallet row locks are always taken in the same order.
       luckyWinners = pickLuckyWinners(candidates, luckyPercent, luckyPoolTotal).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       luckyShares = splitLucky(luckyPoolTotal, luckyWinners.length);
