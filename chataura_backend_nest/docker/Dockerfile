@@ -31,6 +31,7 @@ RUN npx prisma generate
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/assets ./assets
+COPY --from=builder /app/models ./models
 
 EXPOSE 3000
 

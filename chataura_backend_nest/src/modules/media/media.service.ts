@@ -21,6 +21,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { QUEUE_KEY, isCompressible } from '../../worker/video-rules';
 import { contentMatchesExt, isImageKind } from '../../common/upload/sniff';
 import { scanBuffer, scanFile } from '../../common/av/clam';
+import { assertNotExplicit } from '../../common/av/nsfw';
 import { toWebp } from './compress-image';
 
 /** Strict (user) uploads: pictures are rebuilt as clean WebP, so this caps what we even try to decode. */
@@ -595,6 +596,7 @@ export class MediaService {
       const kind = contentMatchesExt(ext, buf.subarray(0, 16));
       if (!kind || !isImageKind(kind)) return reject('not the image it says');
       if ((await scanBuffer(buf)) === 'infected') return reject('virus');
+      await assertNotExplicit(buf);
       const webp = await toWebp(buf, 1280); // null for animated or no gain: keep the verified original
       return this.storeLocalFile(`${base}.${webp ? 'webp' : kind}`, Readable.from(webp ?? buf));
     }
@@ -633,6 +635,7 @@ export class MediaService {
         const buf: Buffer = await part.toBuffer();
         const kind = imageKind(buf);
         if (!kind || buf.length > (opts.maxBytes ?? MAX_IMAGE_BYTES)) return fallback;
+        await assertNotExplicit(buf);
         const base = basename(part.filename || 'image').replace(/\.[^.]*$/, '');
         return this.storeLocalFile(`${base}.${kind}`, Readable.from(buf));
       }
@@ -663,7 +666,8 @@ export class MediaService {
         (ext ? allowedExts.includes(ext) : false);
       if (!allowed) return fallback;
       return this.storeLocalFile(part.filename, part.file);
-    } catch {
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e; // adult picture: tell the user
       return fallback;
     }
   }

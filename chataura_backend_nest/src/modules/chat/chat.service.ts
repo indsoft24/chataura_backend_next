@@ -1,4 +1,5 @@
 import { assertSvipLevel, SVIP_PRIVILEGE_LEVEL } from '../svip/svip-gates';
+import { assertNotExplicit } from '../../common/av/nsfw';
 import { assetPublicBase } from '../../common/gcs/asset-store';
 import {
   BadRequestException,
@@ -1167,6 +1168,7 @@ export class ChatService implements OnModuleInit, OnModuleDestroy {
       this.badRequest('INVALID_IMAGE', 'Only JPEG, PNG, WebP or GIF images are allowed');
     }
 
+    await assertNotExplicit(buf);
     const dir = resolve(process.cwd(), 'uploads', 'chat');
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     const webp = detected.ext === 'gif' ? null : await toWebp(buf, 1600);

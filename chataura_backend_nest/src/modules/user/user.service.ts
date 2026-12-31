@@ -1,4 +1,5 @@
 import { REFERRAL_APPLY_DAYS, REFERRAL_REJECTIONS, referrerIsActive, withinReferralWindow, type ReferralCheck } from './referral.rules';
+import { assertNotExplicit } from '../../common/av/nsfw';
 import { recordVisit } from '../svip/svip-visits';
 import { SVIP_STEALTH_LEVEL, svipLevelFor } from '../svip/svip-gates';
 import { wornMedals } from '../medal/medal.rules';
@@ -424,6 +425,7 @@ export class UserService {
       const chunks: Buffer[] = [];
       for await (const c of stream) chunks.push(c as Buffer);
       const raw = Buffer.concat(chunks);
+      await assertNotExplicit(raw);
       const webp = await toWebp(raw);
       if (webp) {
         safe = `${safe.replace(/\.[^.]*$/, '')}.webp`;
@@ -431,7 +433,8 @@ export class UserService {
       }
       await fsp.writeFile(dest, webp ?? raw);
       return `${PUBLIC_BASE}/uploads/${safe}`;
-    } catch {
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e; // adult picture: tell the user
       return null;
     }
   }

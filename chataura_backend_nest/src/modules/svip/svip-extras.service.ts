@@ -5,6 +5,7 @@ import { resolve } from 'path';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { scanBuffer } from '../../common/av/clam';
+import { assertNotExplicit } from '../../common/av/nsfw';
 import { deleteR2ByUrl, putR2Buffer, r2Configured } from '../../common/gcs/asset-store';
 import { Prisma } from '@prisma/client';
 import { assertSvipLevel } from './svip-gates';
@@ -68,6 +69,7 @@ export class SvipExtrasService {
       if (typeof val === 'string') fields[k] = val;
     }
     if ((await scanBuffer(buf)) === 'infected') throw bad('INFECTED', 'This file was blocked');
+    await assertNotExplicit(buf);
     return { buf, fields };
   }
 
