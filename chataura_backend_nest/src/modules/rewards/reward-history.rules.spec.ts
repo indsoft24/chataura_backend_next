@@ -42,7 +42,9 @@ describe('reward history rules', () => {
       'GAME_LUCKY77_WIN',
       'GAME_LUCKY_FRUIT_CHEST',
       'GAME_LUCKY_FRUIT_WIN',
+      'GAME_SKY_ROCKET_WIN',
       'GAME_SLOT_WIN',
+      'GAME_TEEN_PATTI_WIN',
     ]);
     expect(ledgerTypesFor('rocket')).toEqual([]);
     expect(includesRocket('rocket')).toBe(true);

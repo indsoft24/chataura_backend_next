@@ -64,6 +64,8 @@ const MENU_GROUPS: { title: string; items: MenuItem[] }[] = [
     title: 'GAMES',
     items: [
       { name: 'Lucky Fruit', href: '/lucky-fruit', keywords: 'chips odds chest' },
+      { name: '3 Patti Showdown', href: '/teen-patti', keywords: 'teen patti cards chips edge' },
+      { name: 'Sky Rocket', href: '/sky-rocket', keywords: 'aviator crash rocket plane chips edge' },
       { name: 'Lucky Slots', href: '/slot', keywords: 'rtp bet' },
       { name: 'Battle', href: '/battle', keywords: 'pk winner' },
       { name: 'Musical Chair', href: '/musical-chair' },

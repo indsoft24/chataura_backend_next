@@ -36,6 +36,8 @@ import { readSlotSettings } from '../slot/slot.rules';
 import { readBattleSettings } from '../battle/battle.rules';
 import { MCHAIR_ENABLED_KEY } from '../musical-chair/musical-chair.rules';
 import { readSettings as readLuckyFruitSettings } from '../lucky-fruit/lucky-fruit.rules';
+import { readSettings as readTeenPattiSettings } from '../teen-patti/teen-patti.rules';
+import { readSettings as readSkyRocketSettings } from '../sky-rocket/sky-rocket.rules';
 import {
   LUCKY_REBATE_DEFAULT_MAX_PCT,
   LUCKY_REBATE_DEFAULT_MIN_PCT,
@@ -1140,6 +1142,8 @@ export class AdminCatalogService {
         battle_enabled: readBattleSettings(extra).enabled,
         musical_chair_enabled: on(extra[MCHAIR_ENABLED_KEY]),
         lucky_fruit_enabled: readLuckyFruitSettings(extra).enabled,
+        teen_patti_enabled: readTeenPattiSettings(extra).enabled,
+        sky_rocket_enabled: readSkyRocketSettings(extra).enabled,
         recharge_reward_enabled: rechargeRewardSettings(extra).enabled,
         recharge_level_enabled: rechargeLevelSettings(extra).enabled,
         cash_card_enabled: cashCardSettings(extra).enabled,

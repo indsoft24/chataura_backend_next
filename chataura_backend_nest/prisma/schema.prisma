@@ -129,6 +129,8 @@ model User {
   greedyBets          GreedyBet[]
   lucky77Bets         Lucky77Bet[]
   luckyFruitBets      LuckyFruitBet[]
+  teenPattiBets       TeenPattiBet[]
+  skyRocketBets       SkyRocketBet[]
   gameHistory         GameHistory[]
   conversationParts   ConversationParticipant[]
   messagesSent        Message[]
@@ -2117,6 +2119,87 @@ model LuckyFruitChestClaim {
 
   @@id([userId, day, tier])
   @@map("lucky_fruit_chest_claims")
+}
+
+/// 3 Patti Showdown: one shared round for everyone. The server deals three hands (A, B, C) at close and the best hand wins.
+model TeenPattiRound {
+  id        BigInt         @id @default(autoincrement())
+  phase     GameRoundPhase @default(betting)
+  opensAt   DateTime       @map("opens_at") @db.Timestamptz(6)
+  closesAt  DateTime       @map("closes_at") @db.Timestamptz(6)
+  /// [["14S","9H","3D"], [...], [...]] = hands A, B, C (rank 2..14 + suit S/H/D/C)
+  hands     Json?
+  /// hand rank per hand: high | pair | color | seq | pure_seq | trail
+  ranks     Json?
+  winner    String?        @db.VarChar(1)
+  settledAt DateTime?      @map("settled_at") @db.Timestamptz(6)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bets TeenPattiBet[]
+
+  @@index([phase, closesAt])
+  @@map("teen_patti_rounds")
+}
+
+model TeenPattiBet {
+  id         BigInt        @id @default(autoincrement())
+  roundId    BigInt        @map("round_id")
+  userId     BigInt        @map("user_id")
+  hand       String        @db.VarChar(1)
+  amount     BigInt
+  payout     BigInt        @default(0)
+  status     GameBetStatus @default(placed)
+  clientUuid String        @map("client_uuid") @db.VarChar(64)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  round TeenPattiRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientUuid])
+  @@index([roundId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("teen_patti_bets")
+}
+
+/// Sky Rocket: one shared flight for everyone. crash_x100 is fixed at creation from `seed` (sha256 shown while it flies, seed shown after).
+model SkyRocketRound {
+  id        BigInt         @id @default(autoincrement())
+  phase     GameRoundPhase @default(betting)
+  opensAt   DateTime       @map("opens_at") @db.Timestamptz(6)
+  /// take-off: betting closes here
+  flightAt  DateTime       @map("flight_at") @db.Timestamptz(6)
+  crashAt   DateTime       @map("crash_at") @db.Timestamptz(6)
+  crashX100 Int            @map("crash_x100")
+  seed      String         @db.VarChar(64)
+  seedHash  String         @map("seed_hash") @db.VarChar(64)
+  settledAt DateTime?      @map("settled_at") @db.Timestamptz(6)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bets SkyRocketBet[]
+
+  @@index([phase, crashAt])
+  @@map("sky_rocket_rounds")
+}
+
+/// One bet per player per round; cashout_x100 is set when the player cashes out before the crash.
+model SkyRocketBet {
+  id          BigInt        @id @default(autoincrement())
+  roundId     BigInt        @map("round_id")
+  userId      BigInt        @map("user_id")
+  amount      BigInt
+  cashoutX100 Int?          @map("cashout_x100")
+  payout      BigInt        @default(0)
+  status      GameBetStatus @default(placed)
+  clientUuid  String        @map("client_uuid") @db.VarChar(64)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  round SkyRocketRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roundId, userId])
+  @@unique([userId, clientUuid])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("sky_rocket_bets")
 }
 
 /// Lucky Slots: one row per spin. The id is the client's request id, so a retried spin is never charged twice.

@@ -169,6 +169,8 @@ export const FEATURE_SWITCHES: { title: string; items: SwitchItem[] }[] = [
   { title: 'Games', items: [
     { key: 'slot_enabled', name: 'Lucky Slots', what: 'Slot machine game in rooms.', page: '/slot' },
     { key: 'lucky_fruit_enabled', name: 'Lucky Fruit', what: 'Fruit betting game in rooms.', page: '/lucky-fruit' },
+    { key: 'teen_patti_enabled', name: '3 Patti Showdown', what: 'Card game in rooms: bet on which of three hands wins.', page: '/teen-patti' },
+    { key: 'sky_rocket_enabled', name: 'Sky Rocket', what: 'Crash game in rooms: cash out before the rocket crashes.', page: '/sky-rocket' },
     { key: 'battle_enabled', name: 'Battle', what: 'Two sides of a room compete with gifts.', page: '/battle' },
     { key: 'greedy_enabled', name: 'Greedy (classic)', what: 'The normal Greedy game.', page: '/room-settings', direct: true, defaultOn: true },
     { key: 'greedy_christmas_enabled', name: 'Greedy Christmas', what: 'Separate Christmas Greedy game (own rounds and bets).', page: '/room-settings', direct: true },

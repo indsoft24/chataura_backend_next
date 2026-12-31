@@ -46,6 +46,8 @@ export const PAGE_MIN_TIER: Record<string, AdminTier> = {
   '/battle': 'superadmin',
   '/slot': 'superadmin',
   '/lucky-fruit': 'superadmin',
+  '/teen-patti': 'superadmin',
+  '/sky-rocket': 'superadmin',
   '/musical-chair': 'superadmin',
   '/lucky-bag': 'superadmin',
   '/approvals': 'superadmin',

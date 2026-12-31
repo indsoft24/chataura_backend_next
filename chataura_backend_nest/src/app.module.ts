@@ -38,6 +38,8 @@ import { DiceModule } from './modules/dice/dice.module';
 import { BattleModule } from './modules/battle/battle.module';
 import { SlotModule } from './modules/slot/slot.module';
 import { LuckyFruitModule } from './modules/lucky-fruit/lucky-fruit.module';
+import { TeenPattiModule } from './modules/teen-patti/teen-patti.module';
+import { SkyRocketModule } from './modules/sky-rocket/sky-rocket.module';
 import { MusicalChairModule } from './modules/musical-chair/musical-chair.module';
 import { LuckyBagModule } from './modules/lucky-bag/lucky-bag.module';
 import { GoldMineModule } from './modules/gold-mine/gold-mine.module';
@@ -94,6 +96,8 @@ import { RechargeLevelModule } from './modules/recharge-level/recharge-level.mod
     BattleModule,
     SlotModule,
     LuckyFruitModule,
+    TeenPattiModule,
+    SkyRocketModule,
     GoldMineModule,
     RechargeRewardModule,
     PopupModule,

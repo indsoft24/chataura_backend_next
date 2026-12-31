@@ -39,6 +39,8 @@ export const LEDGER_REWARD_TYPES: Record<
   GAME_SLOT_WIN: { category: 'games', title: 'Lucky Slots win' },
   GAME_LUCKY_FRUIT_WIN: { category: 'games', title: 'Lucky Fruit win' },
   GAME_LUCKY_FRUIT_CHEST: { category: 'games', title: 'Lucky Fruit chest' },
+  GAME_TEEN_PATTI_WIN: { category: 'games', title: '3 Patti win' },
+  GAME_SKY_ROCKET_WIN: { category: 'games', title: 'Sky Rocket win' },
   BATTLE_REWARD: { category: 'games', title: 'Room battle reward' },
   BONUS: { category: 'bonuses', title: 'Signup bonus' },
   REFERRAL_REFEREE: { category: 'referrals', title: 'Referral join bonus' },

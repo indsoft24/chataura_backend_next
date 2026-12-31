@@ -12,6 +12,8 @@ const GAME_NAMES: Record<string, string> = {
   lucky_fruit: 'Lucky Fruit',
   lucky_spin: 'Lucky Spin',
   slot: 'Lucky Slots',
+  teen_patti: '3 Patti',
+  sky_rocket: 'Sky Rocket',
 };
 
 /** Every 15 s: the biggest new game win becomes a room banner. Reads the history every game already writes. */
